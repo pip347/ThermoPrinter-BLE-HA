@@ -69,6 +69,13 @@ The Windows/Bleak replay observed:
 
 The captured line payload is only 57 bytes. This means MTU 128/512 did not prevent each individual 57-byte write from fitting, although OS/adapter transport differences remain an unresolved test variable.
 
+ESP32 live MTU evidence on 2026-12-25:
+
+- The ESP32 requested MTU 128 with `esp_ble_gattc_send_mtu_req`.
+- The printer and ESP-IDF reported negotiated MTU 512.
+- FFE1 write handle: `0x0025`.
+- FFE2 notify handle: `0x0026`.
+
 ## Captured official print sequence
 
 The captured app transaction used ATT opcode `0x52` write commands on handle `0x0009` and ATT opcode `0x1B` notifications on handle `0x000B`.
@@ -265,6 +272,13 @@ The script restores the captured frame bytes byte-for-byte and does not regenera
 | ESP32 text-print live test | Direct FFE1 INIT/A/B/START/140 raster/END writes were issued on handle `0x0025`; no `5A06` notification was observed |
 | ESP32 Thermo Printer Master | OTA firmware installed; BLE client state established and FFE2 notifications enabled |
 | ESP32 text-print live test | INIT/A/B/START/140 raster/END writes were issued on handle `0x0025`; no paper was emitted |
+| ESP32 transport fix retest | Service discovery found FFE1 `0x0025` and FFE2 `0x0026`; MTU 512 negotiated; INIT/A/B/START writes returned `ESP_OK` |
+| ESP32 solid-raster/density retest | 140 solid rows plus `5A0C07` were sent at MTU 128 with `ESP_OK` command and line writes; no paper emitted |
+| ESP32 FFE2 descriptor enumeration | FFE2 handle `0x0026` descriptor query returned status 10/count 0; no cached CCCD was exposed |
+| ESP32 explicit disconnect behavior | 5-second startup auto-connect verified; pressed Disconnect remained off for 12 seconds; Connect restored GATT; unexpected disconnect reconnection is implemented with a 2-second delay |
+| ESP32 slowed raw raster | 50 ms line pacing; INIT/0x5A0A/0x5A0B/START/line 0/line 139 returned `ESP_OK`; no FFE2 status or physical paper emission was confirmed |
+| ESP32 MTU/CCCD retest | Local/requested MTU reached 128; direct FFE2 registration and CCCD `0x0027` write returned `ESP_OK`; no FFE2 status notification or confirmed paper output was observed |
+| Windows protocol isolation replay | Received `5A01`, `5A0A`, `5A0B`, `5A02`, and `5A06008C0100000000000000` from the same printer; ESP rerun timed out waiting for `5A06` |
 
 The first `python .\BTTest.py bitmap-byte-ruler` launch missed the printer with
 `BleakDeviceNotFoundError`. A 20-second rediscovery found `26:08:13:00:7C:16`; the retried print

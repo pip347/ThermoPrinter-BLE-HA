@@ -38,7 +38,9 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | ESPHome MCP setup | Verified through Home Assistant OAuth; 3 devices were listed |
 | ESP32 text printing | Text entity and print button live; direct FFE1 init/handshake/start/140 lines/end all reached the ESP32 write path |
 | ESP32 Thermo Printer Master | OTA firmware installed; BLE state is established and FFE2 notifications are enabled |
-| ESP32 text print | Text entity and direct raw-GATT script live; live direct writes reached handle `0x0025`, but no paper was emitted |
+| ESP32 text print | Text entity and direct raw-GATT script live; transport fixed to use handle `0x0025` with MTU 512 |
+| ESP32 transport live test | Verified `ESP_OK` for INIT, 0x5A0A handshake, 0x5A0B handshake, and START writes |
+| ESP32 explicit BLE connection | Startup auto-connect is enabled; Connect establishes GATT; Disconnect remains disconnected |
 
 ## ESPHome MCP verification
 
@@ -448,6 +450,73 @@ Observed result:
 - No thermal paper was emitted.
 - This remains unresolved; it may indicate a wrong write command transport, a printer power/paper
   state, or a missing `5A01` handshake response before raster output.
+
+### ESP32 transport fix and retest
+
+The 2026-12-25 transport retest found the root cause of the ESP32 zero-frame result: the
+characteristic lookup could leave the write handle at `0x0000` after a reconnect. The master now
+uses the verified fallback handle `0x0025` and requests an MTU of 128 bytes before printing.
+
+Verified live boot behavior:
+
+- Service discovery completed.
+- FFE1 write handle: `0x0025`.
+- FFE2 notify handle: `0x0026`.
+- MTU request: `ESP_OK`.
+- ESP-IDF negotiated MTU: 512.
+
+Verified live native-API print behavior:
+
+- INIT write returned `ESP_OK`.
+- 0x5A0A handshake write returned `ESP_OK`.
+- 0x5A0B handshake write returned `ESP_OK`.
+- START write returned `ESP_OK`.
+- 140 raster writes used the same `0x0025` path; no `LINE ... not written` warnings were emitted.
+
+Direct FFE2 notification registration and CCCD `0x0027` writes returned `ESP_OK`, and the BLE
+status sensor now uses the full 128-bit FFE0/FFE2 UUIDs. The latest live test still did not log
+`Notify: 5A01`, `Notify: 5A0A`, `Notify: 5A0B`, or `Notify: 5A06`.
+
+The transport now reaches the printer with a verified 128-byte MTU and `ESP_OK` writes, but paper
+emission remains physically unconfirmed. FFE2 notification delivery and successful `5A06`
+completion therefore remain unresolved until a print photo or paper-feed observation is made.
+
+The 2026-12-25 isolation replay confirms the printer protocol itself works independently of ESP:
+Windows/Bleak received `5A01`, `5A0A`, `5A0B`, `5A02`, and `5A06008C0100000000000000`, and no
+exact 5A06 completion frame was received from the ESP rerun before the 30-second timeout.
+
+### Latest solid-raster and descriptor isolation
+
+The solid 140-row test was repeated with `5A0C07` density. It used FFE1 handle `0x0025`, MTU 128,
+and logged `ESP_OK` for INIT, 0x5A0A, 0x5A0B, density, START, and line 0. The latest physical
+check confirmed no thermal paper or print data was emitted.
+
+FFE2 live descriptor enumeration returned `status=10 count=0` for notify handle `0x0026`. The ESP
+stack did not expose a cached CCCD/2902 descriptor for FFE2 in this connection model. This finding
+separates the still-unresolved ESP notification and print-acceptance path from the confirmed
+Windows/Bleak protocol replay.
+### Explicit BLE connect/disconnect behavior
+
+The printer BLE client uses `auto_connect: false` plus an explicit desired-state global:
+
+- Startup or reboot calls Connect after a 5-second BLE-ready delay.
+- Unexpected disconnections reconnect after 2 seconds while the desired state remains connected.
+- Pressing Disconnect sets the desired state to disconnected before disconnecting.
+- A disconnected state does not auto-reconnect.
+- Pressing Connect or Print Text sets the desired state back to connected.
+
+Live verification:
+- Startup reached `ESTABLISHED` after the 5-second boot delay.
+- Disconnect remained disconnected for 12 seconds and did not reconnect.
+- Connect restored the desired state and re-established GATT.
+
+### ESP raw line transport result
+
+The slowed raw-write firmware sent 50 ms apart. Live ESP logs confirmed `ESP_OK` for INIT,
+0x5A0A, 0x5A0B, START, line 0, and line 139. It did not log FFE2 status notifications and physical
+thermal paper emission was not observed. The native ESPHome `ble_write` action is not usable in the
+current setup: it reported “Cannot write to BLE characteristic - not connected” despite an
+ESTABLISHED BLE client.
 
 ### Text-print implementation and live test
 
