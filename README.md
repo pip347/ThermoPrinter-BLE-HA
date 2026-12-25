@@ -53,6 +53,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Minimal ESPHome probe | Added BLE auto-connect and a “Thermo Printer Print Captured Line” button/API action that sends only exact captured line 20 |
 | Live one-line ESP32 result | BLE auto-connect reconnected to ESTABLISHED; exact captured line 20 was sent with status 0 after INIT/A/B/START and END reached DONE, but no FFE2 notify frame or paper was emitted |
 | Exact 140-line replay implementation | Added ESP32 replay of all 140 captured raster payloads and captured per-line timing; no live physical result yet |
+| External-component header packaging | ESPHome did not copy the generated `.inc` file; the exact raster data was converted to `captured_raster.h` so it is included in the external-component bundle |
 
 ## ESPHome MCP verification
 

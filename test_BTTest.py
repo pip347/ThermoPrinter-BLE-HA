@@ -57,7 +57,7 @@ class BitmapTestFrameTests(unittest.TestCase):
         cpp = (workspace / "components" / "thermo_printer" / "thermo_printer.cpp").read_text(
             encoding="utf-8"
         )
-        header = (workspace / "components" / "thermo_printer" / "captured_raster.inc").read_text(
+        header = (workspace / "components" / "thermo_printer" / "captured_raster.h").read_text(
             encoding="utf-8"
         )
         yaml = (workspace / "esphome-thermo-printer-master.yaml").read_text(

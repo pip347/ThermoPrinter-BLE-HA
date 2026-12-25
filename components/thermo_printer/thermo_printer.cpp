@@ -9,7 +9,7 @@
 #include <cinttypes>
 #include <cstring>
 
-#include "captured_raster.inc"
+#include "captured_raster.h"
 
 #ifdef USE_ESP32
 
