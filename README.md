@@ -43,6 +43,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | ESP32 explicit BLE connection | Startup auto-connect is enabled; Connect establishes GATT; Disconnect remains disconnected |
 | ESPHome external component | Implemented in `components/thermo_printer`; GitHub import example added |
 | External-component handshake | Updated to response-driven 5A01/5A0A/5A0B transitions with 500 ms bounded retries |
+| Corrected firmware OTA | Installed `137f1a19fbf88d548c4307b978a8b8a9591c6b98`; reboot reached ESTABLISHED BLE and Home Assistant API |
 
 ## ESPHome MCP verification
 
