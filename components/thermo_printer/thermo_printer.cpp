@@ -110,25 +110,13 @@ void ThermoPrinter::loop() {
 
   switch (this->state_) {
     case PrintState::WAIT_HANDSHAKE_A:
-      if (this->init_retry_count_ < 3) {
-        this->send_init_();
-      } else {
-        this->send_handshake_a_();
-      }
+      this->send_handshake_a_();
       break;
     case PrintState::WAIT_HANDSHAKE_B:
-      if (this->handshake_a_retry_count_ < 3) {
-        this->send_handshake_a_();
-      } else {
-        this->send_handshake_b_();
-      }
+      this->send_handshake_b_();
       break;
     case PrintState::WAIT_START:
-      if (this->handshake_b_retry_count_ < 3) {
-        this->send_handshake_b_();
-      } else {
-        this->send_start_();
-      }
+      this->send_start_();
       break;
     case PrintState::SEND_LINES:
       if (this->single_capture_line_) {

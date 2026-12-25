@@ -55,6 +55,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Exact 140-line replay implementation | Added ESP32 replay of all 140 captured raster payloads and captured per-line timing; no live physical result yet |
 | External-component header packaging | ESPHome did not copy the generated `.inc` file; the exact raster data was converted to `captured_raster.h` so it is included in the external-component bundle |
 | CCCD callback fix | Added explicit `ESP_GATTC_WRITE_DESCR_EVT` handling and a 100 ms delayed fallback CCCD write for FFE2 handle 0x0026/descriptor 0x0027 |
+| Handshake repeat fix | Live exact replay repeatedly logged INIT/A/B three times because notifications were unavailable; fallback now sends one INIT, then advances once to A, B, and START |
 
 ## ESPHome MCP verification
 
