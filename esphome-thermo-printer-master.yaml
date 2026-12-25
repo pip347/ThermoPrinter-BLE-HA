@@ -1,0 +1,149 @@
+substitutions:
+  printer_mac: "26:08:13:00:7C:16"
+
+esphome:
+  name: esphome-thermo-printer-master
+  friendly_name: ESPHome Thermo Printer Master
+  min_version: 2026.4.0
+  name_add_mac_suffix: false
+  on_boot:
+    priority: -100
+    then:
+      - delay: 5s
+      - if:
+          condition:
+            lambda: 'return id(thermo_printer_auto_connect);'
+          then:
+            - ble_client.connect: thermo_printer_ble
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/pip347/ThermoPrinter-BLE
+      ref: main
+    refresh: 1h
+    components:
+      - thermo_printer
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+    continuous: true
+    interval: 320ms
+    window: 160ms
+
+esp32_ble:
+  max_connections: 3
+
+globals:
+  - id: thermo_printer_auto_connect
+    type: bool
+    restore_value: yes
+    initial_value: "true"
+  - id: thermo_printer_text_buffer
+    type: std::string
+    restore_value: no
+    initial_value: '"Hello Thermo Printer"'
+
+ble_client:
+  - mac_address: "${printer_mac}"
+    id: thermo_printer_ble
+    auto_connect: false
+    on_disconnect:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(thermo_printer_auto_connect);'
+            then:
+              - delay: 2s
+              - ble_client.connect: thermo_printer_ble
+
+thermo_printer:
+  id: thermo_printer
+  ble_client_id: thermo_printer_ble
+  status:
+    name: "Thermo Printer Status"
+    id: thermo_printer_status
+
+logger:
+  level: DEBUG
+
+api:
+  actions:
+    - action: thermo_printer_connect
+      then:
+        - lambda: 'id(thermo_printer_auto_connect) = true;'
+        - ble_client.connect: thermo_printer_ble
+
+    - action: thermo_printer_disconnect
+      then:
+        - lambda: 'id(thermo_printer_auto_connect) = false;'
+        - ble_client.disconnect: thermo_printer_ble
+
+    - action: thermo_printer_print_text
+      variables:
+        print_text: string
+      then:
+        - lambda: |-
+            id(thermo_printer_auto_connect) = true;
+            id(thermo_printer_text_buffer) = print_text;
+        - ble_client.connect: thermo_printer_ble
+        - wait_until:
+            condition:
+              lambda: 'return id(thermo_printer_ble).connected();'
+            timeout: 10s
+        - lambda: 'id(thermo_printer).print_text(print_text);'
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+text:
+  - platform: template
+    name: "Thermo Printer Text"
+    id: thermo_printer_text
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: "Hello Thermo Printer"
+    set_action:
+      - lambda: 'id(thermo_printer_text_buffer) = x;'
+
+sensor:
+  - platform: ble_client
+    type: rssi
+    ble_client_id: thermo_printer_ble
+    name: "Thermo Printer RSSI"
+    update_interval: 30s
+
+button:
+  - platform: template
+    name: "Thermo Printer Connect"
+    on_press:
+      - lambda: 'id(thermo_printer_auto_connect) = true;'
+      - ble_client.connect: thermo_printer_ble
+
+  - platform: template
+    name: "Thermo Printer Disconnect"
+    on_press:
+      - lambda: 'id(thermo_printer_auto_connect) = false;'
+      - ble_client.disconnect: thermo_printer_ble
+
+  - platform: template
+    name: "Thermo Printer Print Text"
+    on_press:
+      - lambda: 'id(thermo_printer_auto_connect) = true;'
+      - ble_client.connect: thermo_printer_ble
+      - wait_until:
+          condition:
+            lambda: 'return id(thermo_printer_ble).connected();'
+          timeout: 10s
+      - lambda: 'id(thermo_printer).print_text(id(thermo_printer_text_buffer));'

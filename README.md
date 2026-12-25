@@ -41,6 +41,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | ESP32 text print | Text entity and direct raw-GATT script live; transport fixed to use handle `0x0025` with MTU 512 |
 | ESP32 transport live test | Verified `ESP_OK` for INIT, 0x5A0A handshake, 0x5A0B handshake, and START writes |
 | ESP32 explicit BLE connection | Startup auto-connect is enabled; Connect establishes GATT; Disconnect remains disconnected |
+| ESPHome external component | Implemented in `components/thermo_printer`; GitHub import example added |
 
 ## ESPHome MCP verification
 
@@ -538,6 +539,52 @@ A live native-API test set the text entity to `Hello Thermo Printer` and pressed
 
 No `5A06` notification frame was observed in the live subscription. Physical text readability
 and exact printer output remain to be confirmed from a paper photo.
+
+## ESPHome external component
+
+The repository now includes a custom ESP-IDF BLE component under
+[components/thermo_printer](components/thermo_printer).
+
+The component owns:
+
+- FFE1 write-characteristic discovery and fallback handle `0x0025`.
+- FFE2 notification-characteristic discovery and fallback handle `0x0026`.
+- 5A01/0x5A0A/0x5A0B/START/140 raster lines/END state sequencing.
+- 424-dot by 140-row MSB-first text raster generation.
+- 50 ms line pacing.
+- a status text sensor and `print_text()` C++ entry point.
+- 5A07 thermal-head pause handling.
+
+ESPHome imports it directly from GitHub in
+[esphome-thermo-printer-master.yaml](esphome-thermo-printer-master.yaml):
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/pip347/ThermoPrinter-BLE
+      ref: main
+      refresh: 1h
+    components:
+      - thermo_printer
+```
+
+The component is exposed as:
+
+```yaml
+thermo_printer:
+  id: thermo_printer
+  ble_client_id: thermo_printer_ble
+  status:
+    name: "Thermo Printer Status"
+    id: thermo_printer_status
+```
+
+Printing is available from the existing native API action or template button:
+
+```cpp
+id(thermo_printer).print_text("Hello Thermo Printer");
+```
 
 ## Recommended next tests
 

@@ -1,9 +1,24 @@
 import unittest
+from pathlib import Path
 
 import BTTest
 
 
 class BitmapTestFrameTests(unittest.TestCase):
+    def test_external_component_layout_and_github_import_exist(self):
+        workspace = Path(BTTest.__file__).resolve().parent
+        component_dir = workspace / "components" / "thermo_printer"
+
+        self.assertTrue((component_dir / "__init__.py").is_file())
+        self.assertTrue((component_dir / "thermo_printer.h").is_file())
+        self.assertTrue((component_dir / "thermo_printer.cpp").is_file())
+        self.assertIn(
+            "github.com/pip347/ThermoPrinter-BLE",
+            (workspace / "esphome-thermo-printer-master.yaml").read_text(
+                encoding="utf-8"
+            ),
+        )
+
     def test_rows_are_140_complete_payloads(self):
         rows = BTTest.build_bitmap_test_rows()
 
