@@ -46,6 +46,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Corrected firmware OTA | Installed `137f1a19fbf88d548c4307b978a8b8a9591c6b98`; reboot reached ESTABLISHED BLE and Home Assistant API |
 | First live handshake retest | FFE1 INIT writes at 0x0025 returned status 0 repeatedly, but FFE2 returned no 5A01; status stayed BUSY with no paper |
 | FFE2 fallback registration finding | The full sequence reached START, all 140 lines, and END with status 0 writes, but no FFE2 notification was logged; service discovery fell back to notify handle 0x0026 and notification registration had only been attempted when UUID lookup succeeded |
+| FFE2 CCCD root finding | ESP-IDF `register_for_notify(0x0026)` started but the registration callback returned status 135; descriptor lookup returned status 10. The component now writes CCCD 0x2902 enable value `0x0001` directly to fallback descriptor handle 0x0027 |
 
 ## ESPHome MCP verification
 

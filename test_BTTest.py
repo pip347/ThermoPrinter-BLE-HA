@@ -33,6 +33,8 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('handshake_a_retry_count_ < 3', cpp)
         self.assertIn('handshake_b_retry_count_ < 3', cpp)
         self.assertIn('register_for_notify(this->notify_handle_)', cpp)
+        self.assertIn('FALLBACK_NOTIFY_CCCD_HANDLE', cpp)
+        self.assertIn('esp_ble_gattc_write_char_descr', cpp)
 
     def test_rows_are_140_complete_payloads(self):
         rows = BTTest.build_bitmap_test_rows()

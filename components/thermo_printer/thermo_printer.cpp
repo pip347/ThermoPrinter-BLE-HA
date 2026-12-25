@@ -21,6 +21,7 @@ static const espbt::ESPBTUUID NOTIFY_UUID = espbt::ESPBTUUID::from_uint16(0xFFE2
 
 static constexpr uint16_t FALLBACK_WRITE_HANDLE = 0x0025;
 static constexpr uint16_t FALLBACK_NOTIFY_HANDLE = 0x0026;
+static constexpr uint16_t FALLBACK_NOTIFY_CCCD_HANDLE = 0x0027;
 static constexpr uint16_t PRINT_WIDTH_DOTS = 424;
 static constexpr uint16_t PRINT_HEIGHT_ROWS = 140;
 static constexpr uint16_t RASTER_PAYLOAD_BYTES = 53;
@@ -183,6 +184,20 @@ void ThermoPrinter::print_text(const std::string &text) {
       ESP_LOGI(TAG,
                "FFE2 fallback notification registration handle=0x%04X: %s",
                this->notify_handle_, esp_err_to_name(notify_status));
+
+      uint8_t cccd_enable[2] = {0x01, 0x00};
+      esp_err_t cccd_status = esp_ble_gattc_write_char_descr(
+          this->parent()->get_gattc_if(),
+          this->parent()->get_conn_id(),
+          FALLBACK_NOTIFY_CCCD_HANDLE,
+          sizeof(cccd_enable),
+          cccd_enable,
+          ESP_GATT_WRITE_TYPE_RSP,
+          ESP_GATT_AUTH_REQ_NONE);
+      ESP_LOGI(TAG,
+               "FFE2 fallback CCCD 0x%04X write: %s",
+               FALLBACK_NOTIFY_CCCD_HANDLE,
+               esp_err_to_name(cccd_status));
     }
   }
 
@@ -545,6 +560,17 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
     case ESP_GATTC_WRITE_CHAR_EVT:
       ESP_LOGI(TAG, "Write handle=0x%04X status=%d",
                param->write.handle, param->write.status);
+      break;
+
+    case ESP_GATTC_WRITE_DESCR_EVT:
+      ESP_LOGI(TAG, "Descriptor handle=0x%04X status=%d",
+               param->write_descr.handle, param->write_descr.status);
+      if (param->write_descr.status == ESP_GATT_OK &&
+          param->write_descr.handle == FALLBACK_NOTIFY_CCCD_HANDLE) {
+        this->node_state = espbt::ClientState::ESTABLISHED;
+        this->publish_status_("CONNECTED");
+        ESP_LOGI(TAG, "FFE2 CCCD notifications established");
+      }
       break;
 
     case ESP_GATTC_DISCONNECT_EVT:
