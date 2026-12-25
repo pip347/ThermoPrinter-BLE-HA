@@ -58,6 +58,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Handshake repeat fix | Live exact replay repeatedly logged INIT/A/B three times because notifications were unavailable; fallback now sends one INIT, then advances once to A, B, and START |
 | Completion timing fix | The latest exact replay sent END 1 second after line 139; the component now waits up to 30 seconds for 5A06 and sends END only on completion or timeout |
 | Live completion-wait retest | The exact replay used one INIT/A/B sequence and waited for 5A06 instead of sending END 1 second after line 139; all 140 frames still reached status 0, status reached DONE, and paper remained stationary |
+| Explicit FFE2 subscribe action | Added “Thermo Printer Subscribe FFE2” button/native API action to retry notification registration and CCCD 0x0027 independently of printing |
 
 ## ESPHome MCP verification
 

@@ -80,6 +80,10 @@ api:
         - lambda: 'id(thermo_printer_auto_connect) = true;'
         - ble_client.connect: thermo_printer_ble
 
+    - action: thermo_printer_subscribe_notifications
+      then:
+        - lambda: 'id(thermo_printer_component).subscribe_notifications();'
+
     - action: thermo_printer_disconnect
       then:
         - lambda: 'id(thermo_printer_auto_connect) = false;'
@@ -145,6 +149,11 @@ sensor:
     update_interval: 30s
 
 button:
+  - platform: template
+    name: "Thermo Printer Subscribe FFE2"
+    on_press:
+      - lambda: 'id(thermo_printer_component).subscribe_notifications();'
+
   - platform: template
     name: "Thermo Printer Connect"
     on_press:

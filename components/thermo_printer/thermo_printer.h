@@ -35,6 +35,7 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
   void print_text(const std::string &text);
   void print_capture_line();
   void print_capture_replay();
+  void subscribe_notifications();
   void connect();
   void disconnect();
 

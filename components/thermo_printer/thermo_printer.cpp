@@ -270,6 +270,18 @@ void ThermoPrinter::print_capture_line() {
   this->send_init_();
 }
 
+void ThermoPrinter::subscribe_notifications() {
+  if (this->parent() == nullptr ||
+      !this->parent()->connected() ||
+      this->notify_handle_ == 0) {
+    ESP_LOGW(TAG, "Cannot subscribe: connected=%d notify_handle=0x%04X",
+             this->parent() != nullptr && this->parent()->connected(),
+             this->notify_handle_);
+    return;
+  }
+  this->enable_notifications_();
+}
+
 void ThermoPrinter::print_capture_replay() {
   if (this->state_ == PrintState::INIT ||
       this->state_ == PrintState::WAIT_HANDSHAKE_A ||
