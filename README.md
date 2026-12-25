@@ -51,6 +51,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Latest physical print retest | The corrected firmware wrote CCCD 0x0027 with ESP_OK, but FFE2 registration callback still returned status 135; INIT/A/B/START/all 140 raster lines/END all returned FFE1 status 0 and status reached DONE, while no FFE2 notify frame or paper was observed |
 | One-line HCI replay | Windows/Bleak replayed exact captured line 20, one 57-byte frame, and received 5A05 plus 5A06008C0100000000000000 completion |
 | Minimal ESPHome probe | Added BLE auto-connect and a “Thermo Printer Print Captured Line” button/API action that sends only exact captured line 20 |
+| Live one-line ESP32 result | BLE auto-connect reconnected to ESTABLISHED; exact captured line 20 was sent with status 0 after INIT/A/B/START and END reached DONE, but no FFE2 notify frame or paper was emitted |
 
 ## ESPHome MCP verification
 
