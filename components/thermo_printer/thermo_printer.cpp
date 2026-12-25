@@ -123,7 +123,7 @@ void ThermoPrinter::loop() {
         this->send_capture_line_();
         this->single_capture_line_ = false;
         this->state_ = PrintState::WAIT_END;
-        this->next_action_millis_ = millis() + 1000;
+        this->next_action_millis_ = millis() + 30000;
         break;
       }
       if (this->captured_replay_) {
@@ -131,7 +131,7 @@ void ThermoPrinter::loop() {
         this->line_number_++;
         if (this->line_number_ >= PRINT_HEIGHT_ROWS) {
           this->state_ = PrintState::WAIT_END;
-          this->next_action_millis_ = millis() + 1000;
+          this->next_action_millis_ = millis() + 30000;
         } else if (this->line_number_ < PRINT_HEIGHT_ROWS) {
           this->next_action_millis_ =
               millis() + CAPTURED_LINE_INTERVAL_MS[this->line_number_];
@@ -143,7 +143,7 @@ void ThermoPrinter::loop() {
       this->next_action_millis_ = millis() + LINE_INTERVAL_MS;
       if (this->line_number_ >= PRINT_HEIGHT_ROWS) {
         this->state_ = PrintState::WAIT_END;
-        this->next_action_millis_ = millis() + 1000;
+        this->next_action_millis_ = millis() + 30000;
       }
       break;
     default:

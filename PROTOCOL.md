@@ -290,6 +290,7 @@ The script restores the captured frame bytes byte-for-byte and does not regenera
 | Exact 140-line replay implementation | The component embeds all 140 HCI-captured 53-byte raster payloads and each captured line interval; it sends them as exact 57-byte 55-line frames after the established INIT/A/B/START sequence |
 | CCCD callback fix | ESP-IDF descriptor writes report completion through `ESP_GATTC_WRITE_DESCR_EVT` using `param->write`; the component now schedules CCCD 0x0027 write 100 ms after registration and logs the descriptor write status |
 | Handshake repeat finding | The exact replay fallback previously sent each of INIT/A/B three times when notifications were missing; the captured app sends each handshake once, so the state machine now advances once per 500 ms timeout |
+| Completion timing fix | END is no longer sent 1 second after the raster stream; the component waits up to 30 seconds for 5A06 completion and uses END as the timeout fallback |
 | ESP32 slowed raw raster | 50 ms line pacing; INIT/0x5A0A/0x5A0B/START/line 0/line 139 returned `ESP_OK`; no FFE2 status or physical paper emission was confirmed |
 | ESP32 MTU/CCCD retest | Local/requested MTU reached 128; direct FFE2 registration and CCCD `0x0027` write returned `ESP_OK`; no FFE2 status notification or confirmed paper output was observed |
 | Windows protocol isolation replay | Received `5A01`, `5A0A`, `5A0B`, `5A02`, and `5A06008C0100000000000000` from the same printer; ESP rerun timed out waiting for `5A06` |

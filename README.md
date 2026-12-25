@@ -56,6 +56,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | External-component header packaging | ESPHome did not copy the generated `.inc` file; the exact raster data was converted to `captured_raster.h` so it is included in the external-component bundle |
 | CCCD callback fix | Added explicit `ESP_GATTC_WRITE_DESCR_EVT` handling and a 100 ms delayed fallback CCCD write for FFE2 handle 0x0026/descriptor 0x0027 |
 | Handshake repeat fix | Live exact replay repeatedly logged INIT/A/B three times because notifications were unavailable; fallback now sends one INIT, then advances once to A, B, and START |
+| Completion timing fix | The latest exact replay sent END 1 second after line 139; the component now waits up to 30 seconds for 5A06 and sends END only on completion or timeout |
 
 ## ESPHome MCP verification
 

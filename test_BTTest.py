@@ -40,6 +40,7 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('esp_ble_gattc_write_char_descr', cpp)
         self.assertIn('ESP_GATTC_WRITE_DESCR_EVT', cpp)
         self.assertIn('cccd_write_due_millis_', cpp)
+        self.assertIn('millis() + 30000', cpp)
 
     def test_one_line_capture_probe_is_configured(self):
         workspace = Path(BTTest.__file__).resolve().parent
