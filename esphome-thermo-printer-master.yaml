@@ -95,6 +95,16 @@ api:
             timeout: 10s
         - lambda: 'id(thermo_printer).print_capture_line();'
 
+    - action: thermo_printer_print_capture_replay
+      then:
+        - lambda: 'id(thermo_printer_auto_connect) = true;'
+        - ble_client.connect: thermo_printer_ble
+        - wait_until:
+            condition:
+              lambda: 'return id(thermo_printer_ble).connected();'
+            timeout: 10s
+        - lambda: 'id(thermo_printer).print_capture_replay();'
+
     - action: thermo_printer_print_text
       variables:
         print_text: string
@@ -168,3 +178,14 @@ button:
             lambda: 'return id(thermo_printer_ble).connected();'
           timeout: 10s
       - lambda: 'id(thermo_printer).print_capture_line();'
+
+  - platform: template
+    name: "Thermo Printer Replay Captured HCI"
+    on_press:
+      - lambda: 'id(thermo_printer_auto_connect) = true;'
+      - ble_client.connect: thermo_printer_ble
+      - wait_until:
+          condition:
+            lambda: 'return id(thermo_printer_ble).connected();'
+          timeout: 10s
+      - lambda: 'id(thermo_printer).print_capture_replay();'

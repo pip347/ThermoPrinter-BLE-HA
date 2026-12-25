@@ -34,6 +34,7 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
 
   void print_text(const std::string &text);
   void print_capture_line();
+  void print_capture_replay();
   void connect();
   void disconnect();
 
@@ -77,6 +78,7 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
   std::string print_text_;
   std::vector<std::vector<uint8_t>> text_rows_;
   bool single_capture_line_{false};
+  bool captured_replay_{false};
   uint8_t init_retry_count_{0};
   uint8_t handshake_a_retry_count_{0};
   uint8_t handshake_b_retry_count_{0};

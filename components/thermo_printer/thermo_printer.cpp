@@ -9,6 +9,8 @@
 #include <cinttypes>
 #include <cstring>
 
+#include "captured_raster.inc"
+
 #ifdef USE_ESP32
 
 namespace esphome::thermo_printer {
@@ -100,6 +102,18 @@ void ThermoPrinter::loop() {
         this->next_action_millis_ = millis() + 1000;
         break;
       }
+      if (this->captured_replay_) {
+        this->send_line_(this->line_number_);
+        this->line_number_++;
+        if (this->line_number_ >= PRINT_HEIGHT_ROWS) {
+          this->state_ = PrintState::WAIT_END;
+          this->next_action_millis_ = millis() + 1000;
+        } else if (this->line_number_ < PRINT_HEIGHT_ROWS) {
+          this->next_action_millis_ =
+              millis() + CAPTURED_LINE_INTERVAL_MS[this->line_number_];
+        }
+        break;
+      }
       this->send_line_(this->line_number_);
       this->line_number_++;
       this->next_action_millis_ = millis() + LINE_INTERVAL_MS;
@@ -130,6 +144,8 @@ void ThermoPrinter::connect() {
 
 void ThermoPrinter::disconnect() {
   this->state_ = PrintState::IDLE;
+  this->captured_replay_ = false;
+  this->single_capture_line_ = false;
   this->publish_status_("DISCONNECTED");
   if (this->parent() != nullptr) {
     this->parent()->disconnect();
@@ -152,6 +168,8 @@ void ThermoPrinter::print_text(const std::string &text) {
 
   this->print_text_ = text;
   this->line_number_ = 0;
+  this->captured_replay_ = false;
+  this->single_capture_line_ = false;
   this->init_retry_count_ = 0;
   this->handshake_a_retry_count_ = 0;
   this->handshake_b_retry_count_ = 0;
@@ -228,6 +246,44 @@ void ThermoPrinter::print_capture_line() {
   this->handshake_a_retry_count_ = 0;
   this->handshake_b_retry_count_ = 0;
   this->single_capture_line_ = true;
+  this->publish_status_("BUSY");
+
+  if (this->parent() == nullptr) {
+    ESP_LOGE(TAG, "BLE parent is not configured");
+    this->publish_status_("ERROR");
+    return;
+  }
+
+  this->parent()->set_enabled(true);
+  if (!this->parent()->connected()) {
+    this->state_ = PrintState::WAIT_CONNECT;
+    this->parent()->connect();
+    return;
+  }
+
+  this->send_init_();
+}
+
+void ThermoPrinter::print_capture_replay() {
+  if (this->state_ == PrintState::INIT ||
+      this->state_ == PrintState::WAIT_HANDSHAKE_A ||
+      this->state_ == PrintState::HANDSHAKE_A ||
+      this->state_ == PrintState::WAIT_HANDSHAKE_B ||
+      this->state_ == PrintState::HANDSHAKE_B ||
+      this->state_ == PrintState::WAIT_START ||
+      this->state_ == PrintState::START ||
+      this->state_ == PrintState::SEND_LINES ||
+      this->state_ == PrintState::WAIT_END) {
+    ESP_LOGW(TAG, "Print already in progress");
+    return;
+  }
+
+  this->line_number_ = 0;
+  this->init_retry_count_ = 0;
+  this->handshake_a_retry_count_ = 0;
+  this->handshake_b_retry_count_ = 0;
+  this->single_capture_line_ = false;
+  this->captured_replay_ = true;
   this->publish_status_("BUSY");
 
   if (this->parent() == nullptr) {
@@ -339,6 +395,8 @@ void ThermoPrinter::send_end_() {
   } else {
     this->publish_status_("END_FAILED");
   }
+  this->captured_replay_ = false;
+  this->single_capture_line_ = false;
   this->state_ = PrintState::DONE;
 }
 
@@ -370,7 +428,12 @@ std::vector<uint8_t> ThermoPrinter::build_line_frame_(uint16_t line_number) {
   frame[2] = line_number & 0xFF;
   frame[56] = 0x00;
 
-  if (line_number < this->text_rows_.size()) {
+  if (this->captured_replay_ && line_number < PRINT_HEIGHT_ROWS) {
+    for (uint16_t byte_index = 0; byte_index < RASTER_PAYLOAD_BYTES; byte_index++) {
+      frame[3 + byte_index] =
+          CAPTURED_RASTER[line_number][byte_index];
+    }
+  } else if (line_number < this->text_rows_.size()) {
     for (uint16_t byte_index = 0; byte_index < RASTER_PAYLOAD_BYTES; byte_index++) {
       frame[3 + byte_index] = this->text_rows_[line_number][byte_index];
     }

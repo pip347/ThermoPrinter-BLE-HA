@@ -52,6 +52,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | One-line HCI replay | Windows/Bleak replayed exact captured line 20, one 57-byte frame, and received 5A05 plus 5A06008C0100000000000000 completion |
 | Minimal ESPHome probe | Added BLE auto-connect and a “Thermo Printer Print Captured Line” button/API action that sends only exact captured line 20 |
 | Live one-line ESP32 result | BLE auto-connect reconnected to ESTABLISHED; exact captured line 20 was sent with status 0 after INIT/A/B/START and END reached DONE, but no FFE2 notify frame or paper was emitted |
+| Exact 140-line replay implementation | Added ESP32 replay of all 140 captured raster payloads and captured per-line timing; no live physical result yet |
 
 ## ESPHome MCP verification
 

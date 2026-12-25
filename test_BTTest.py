@@ -52,6 +52,24 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn("Thermo Printer Print Captured Line", yaml)
         self.assertIn("replay-one-line", bt_test)
 
+    def test_exact_capture_replay_is_embedded(self):
+        workspace = Path(BTTest.__file__).resolve().parent
+        cpp = (workspace / "components" / "thermo_printer" / "thermo_printer.cpp").read_text(
+            encoding="utf-8"
+        )
+        header = (workspace / "components" / "thermo_printer" / "captured_raster.inc").read_text(
+            encoding="utf-8"
+        )
+        yaml = (workspace / "esphome-thermo-printer-master.yaml").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("print_capture_replay", cpp)
+        self.assertIn("CAPTURED_RASTER", cpp)
+        self.assertIn("CAPTURED_LINE_INTERVAL_MS", cpp)
+        self.assertEqual(header.count("{0x"), 140)
+        self.assertIn("Thermo Printer Replay Captured HCI", yaml)
+
     def test_captured_line_20_is_a_nonblank_exact_frame(self):
         _, _, _, _, line_packets, _, _ = BTTest.extract_capture_job(
             BTTest.btsnoop_path
