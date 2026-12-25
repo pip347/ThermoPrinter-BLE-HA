@@ -573,7 +573,7 @@ The component is exposed as:
 
 ```yaml
 thermo_printer:
-  id: thermo_printer
+  id: thermo_printer_component
   ble_client_id: thermo_printer_ble
   status:
     name: "Thermo Printer Status"
@@ -583,8 +583,31 @@ thermo_printer:
 Printing is available from the existing native API action or template button:
 
 ```cpp
-id(thermo_printer).print_text("Hello Thermo Printer");
+id(thermo_printer_component).print_text("Hello Thermo Printer");
 ```
+
+### Live external-component result
+
+The component was pushed to GitHub and imported by ESPHome from
+`https://github.com/pip347/ThermoPrinter-BLE`.
+
+Verified by ESPHome compilation:
+
+- The GitHub repository clone and component discovery succeeded.
+- ESP-IDF compiled the external component and linked `thermo_printer.cpp`.
+- OTA firmware compiled and uploaded successfully.
+
+Verified on the live ESP32:
+
+- Printer BLE state reached `ESTABLISHED`.
+- The component lazily discovered FFE1 write handle `0x0025`.
+- INIT, 0x5A0A, 0x5A0B, START, line 0, and line 139 returned write status `0`.
+- END was sent after the 140-line transmission.
+- The full print sequence reached FFE1 in the component state machine.
+
+No FFE2 status notification was logged during this component test. Physical thermal-paper output
+has not been established by this log-only test and should be confirmed by a paper photo or a
+direct check of emitted paper.
 
 ## Recommended next tests
 
