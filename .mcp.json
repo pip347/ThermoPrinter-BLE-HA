@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "esphome": {
+      "type": "http",
+      "url": "http://homeassistant.local:8123/api/mcp/mcp-5c53de3b_esphome",
+      "tools": ["*"]
+    }
+  }
+}
