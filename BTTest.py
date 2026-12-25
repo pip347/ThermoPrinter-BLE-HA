@@ -53,7 +53,8 @@ async def test_escpos(address):
 
 
 def extract_capture_job(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as capture_file:
+        data = capture_file.read()
     if data[:8] != b"btsnoop\x00":
         raise ValueError("Not a BTSnoop HCI capture")
 
@@ -539,6 +540,83 @@ async def replay_capture(address):
         await client.stop_notify(char_notify)
 
 
+async def replay_one_capture_line(address, line_index=20):
+    print("Connecting to:", address)
+    latest_notification = ""
+
+    async with BleakClient(address) as client:
+        def notification_handler(characteristic, data):
+            nonlocal latest_notification
+            latest_notification = data.hex().lower()
+            print("NOTIFY:", characteristic.uuid, latest_notification)
+
+        await client.start_notify(char_notify, notification_handler)
+        print("Negotiated MTU:", client.mtu_size)
+
+        async def send_command(command, expected_prefix, timeout=3.0):
+            nonlocal latest_notification
+            latest_notification = ""
+            print("Sending:", command)
+            await client.write_gatt_char(
+                char_write,
+                bytes.fromhex(command),
+                response=False,
+            )
+
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + timeout
+            while loop.time() < deadline:
+                if latest_notification.startswith(expected_prefix):
+                    print("Response:", latest_notification)
+                    return True
+                await asyncio.sleep(0.1)
+
+            print("Response timeout for:", expected_prefix)
+            return False
+
+        (
+            init,
+            handshake_0a,
+            handshake_0b,
+            start,
+            line_packets,
+            end,
+            _line_delays,
+        ) = extract_capture_job(btsnoop_path)
+
+        await send_command(init.hex(), "5a01")
+        await send_command(handshake_0a.hex(), "5a0a")
+        await send_command(handshake_0b.hex(), "5a0b")
+
+        await client.write_gatt_char(
+            char_write,
+            start,
+            response=False,
+        )
+        await asyncio.sleep(0.05)
+
+        if not 0 <= line_index < len(line_packets):
+            raise ValueError("Captured line index is out of range")
+
+        line_packet = line_packets[line_index]
+        print("Sending exact captured line:", line_packet.hex())
+        await client.write_gatt_char(
+            char_write,
+            line_packet,
+            response=False,
+        )
+        await asyncio.sleep(1.0)
+
+        print("Sending END after one captured line")
+        await client.write_gatt_char(
+            char_write,
+            end,
+            response=False,
+        )
+        await asyncio.sleep(0.5)
+        await client.stop_notify(char_notify)
+
+
 async def test_bitmap_representations(address, rows=None, description_lines=None):
     print("Connecting to:", address)
     latest_notification = ""
@@ -646,13 +724,15 @@ def main():
     parser.add_argument(
         "mode",
         nargs="?",
-        choices=("replay", "bitmap-test", "bitmap-bit-order", "bitmap-byte-ruler", "bitmap-bit-grid", "bitmap-bit-lanes", "bitmap-row-ruler", "bitmap-layout"),
+        choices=("replay", "replay-one-line", "bitmap-test", "bitmap-bit-order", "bitmap-byte-ruler", "bitmap-bit-grid", "bitmap-bit-lanes", "bitmap-row-ruler", "bitmap-layout"),
         default="replay",
     )
     args = parser.parse_args()
 
     if device_address:
-        if args.mode == "bitmap-test":
+        if args.mode == "replay-one-line":
+            asyncio.run(replay_one_capture_line(device_address, line_index=20))
+        elif args.mode == "bitmap-test":
             asyncio.run(test_bitmap_representations(device_address))
         elif args.mode == "bitmap-bit-order":
             asyncio.run(

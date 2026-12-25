@@ -36,6 +36,33 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('FALLBACK_NOTIFY_CCCD_HANDLE', cpp)
         self.assertIn('esp_ble_gattc_write_char_descr', cpp)
 
+    def test_one_line_capture_probe_is_configured(self):
+        workspace = Path(BTTest.__file__).resolve().parent
+        cpp = (workspace / "components" / "thermo_printer" / "thermo_printer.cpp").read_text(
+            encoding="utf-8"
+        )
+        yaml = (workspace / "esphome-thermo-printer-master.yaml").read_text(
+            encoding="utf-8"
+        )
+        bt_test = (workspace / "BTTest.py").read_text(encoding="utf-8")
+
+        self.assertIn("print_capture_line", cpp)
+        self.assertIn("Sending exact captured HCI line 20", cpp)
+        self.assertIn("auto_connect: true", yaml)
+        self.assertIn("Thermo Printer Print Captured Line", yaml)
+        self.assertIn("replay-one-line", bt_test)
+
+    def test_captured_line_20_is_a_nonblank_exact_frame(self):
+        _, _, _, _, line_packets, _, _ = BTTest.extract_capture_job(
+            BTTest.btsnoop_path
+        )
+
+        self.assertEqual(len(line_packets), BTTest.TEST_LINE_COUNT)
+        frame = line_packets[20]
+        self.assertEqual(frame[0:3], bytes.fromhex("550014"))
+        self.assertEqual(len(frame), 57)
+        self.assertTrue(any(frame[3:]))
+
     def test_rows_are_140_complete_payloads(self):
         rows = BTTest.build_bitmap_test_rows()
 

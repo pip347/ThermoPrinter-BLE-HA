@@ -49,6 +49,8 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | FFE2 CCCD root finding | ESP-IDF `register_for_notify(0x0026)` started but the registration callback returned status 135; descriptor lookup returned status 10. The component now writes CCCD 0x2902 enable value `0x0001` directly to fallback descriptor handle 0x0027 |
 | Unconditional CCCD retest | FFE2 UUID lookup can return an object even though descriptor lookup fails. The service-search path is now corrected to write CCCD 0x0027 unconditionally instead of only in the fallback-characteristic branch |
 | Latest physical print retest | The corrected firmware wrote CCCD 0x0027 with ESP_OK, but FFE2 registration callback still returned status 135; INIT/A/B/START/all 140 raster lines/END all returned FFE1 status 0 and status reached DONE, while no FFE2 notify frame or paper was observed |
+| One-line HCI replay | Windows/Bleak replayed exact captured line 20, one 57-byte frame, and received 5A05 plus 5A06008C0100000000000000 completion |
+| Minimal ESPHome probe | Added BLE auto-connect and a “Thermo Printer Print Captured Line” button/API action that sends only exact captured line 20 |
 
 ## ESPHome MCP verification
 

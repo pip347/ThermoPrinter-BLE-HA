@@ -53,7 +53,7 @@ globals:
 ble_client:
   - mac_address: "${printer_mac}"
     id: thermo_printer_ble
-    auto_connect: false
+    auto_connect: true
     on_disconnect:
       then:
         - if:
@@ -84,6 +84,16 @@ api:
       then:
         - lambda: 'id(thermo_printer_auto_connect) = false;'
         - ble_client.disconnect: thermo_printer_ble
+
+    - action: thermo_printer_print_capture_line
+      then:
+        - lambda: 'id(thermo_printer_auto_connect) = true;'
+        - ble_client.connect: thermo_printer_ble
+        - wait_until:
+            condition:
+              lambda: 'return id(thermo_printer_ble).connected();'
+            timeout: 10s
+        - lambda: 'id(thermo_printer).print_capture_line();'
 
     - action: thermo_printer_print_text
       variables:
@@ -147,3 +157,14 @@ button:
             lambda: 'return id(thermo_printer_ble).connected();'
           timeout: 10s
       - lambda: 'id(thermo_printer).print_text(id(thermo_printer_text_buffer));'
+
+  - platform: template
+    name: "Thermo Printer Print Captured Line"
+    on_press:
+      - lambda: 'id(thermo_printer_auto_connect) = true;'
+      - ble_client.connect: thermo_printer_ble
+      - wait_until:
+          condition:
+            lambda: 'return id(thermo_printer_ble).connected();'
+          timeout: 10s
+      - lambda: 'id(thermo_printer).print_capture_line();'

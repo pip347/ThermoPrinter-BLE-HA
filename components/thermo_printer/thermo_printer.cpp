@@ -93,6 +93,13 @@ void ThermoPrinter::loop() {
       }
       break;
     case PrintState::SEND_LINES:
+      if (this->single_capture_line_) {
+        this->send_capture_line_();
+        this->single_capture_line_ = false;
+        this->state_ = PrintState::WAIT_END;
+        this->next_action_millis_ = millis() + 1000;
+        break;
+      }
       this->send_line_(this->line_number_);
       this->line_number_++;
       this->next_action_millis_ = millis() + LINE_INTERVAL_MS;
@@ -202,6 +209,43 @@ void ThermoPrinter::print_text(const std::string &text) {
   this->send_init_();
 }
 
+void ThermoPrinter::print_capture_line() {
+  if (this->state_ == PrintState::INIT ||
+      this->state_ == PrintState::WAIT_HANDSHAKE_A ||
+      this->state_ == PrintState::HANDSHAKE_A ||
+      this->state_ == PrintState::WAIT_HANDSHAKE_B ||
+      this->state_ == PrintState::HANDSHAKE_B ||
+      this->state_ == PrintState::WAIT_START ||
+      this->state_ == PrintState::START ||
+      this->state_ == PrintState::SEND_LINES ||
+      this->state_ == PrintState::WAIT_END) {
+    ESP_LOGW(TAG, "Print already in progress");
+    return;
+  }
+
+  this->line_number_ = 20;
+  this->init_retry_count_ = 0;
+  this->handshake_a_retry_count_ = 0;
+  this->handshake_b_retry_count_ = 0;
+  this->single_capture_line_ = true;
+  this->publish_status_("BUSY");
+
+  if (this->parent() == nullptr) {
+    ESP_LOGE(TAG, "BLE parent is not configured");
+    this->publish_status_("ERROR");
+    return;
+  }
+
+  this->parent()->set_enabled(true);
+  if (!this->parent()->connected()) {
+    this->state_ = PrintState::WAIT_CONNECT;
+    this->parent()->connect();
+    return;
+  }
+
+  this->send_init_();
+}
+
 bool ThermoPrinter::write_(const std::vector<uint8_t> &frame) {
   if (this->parent() == nullptr ||
       !this->parent()->connected() ||
@@ -296,6 +340,22 @@ void ThermoPrinter::send_end_() {
     this->publish_status_("END_FAILED");
   }
   this->state_ = PrintState::DONE;
+}
+
+void ThermoPrinter::send_capture_line_() {
+  static const std::vector<uint8_t> frame = {
+      0x55, 0x00, 0x14, 0x0F, 0xFE, 0x7F, 0xFF, 0xFF, 0xFC, 0xFF,
+      0xFF, 0xFF, 0xFB, 0xFF, 0xFF, 0xFF, 0xF3, 0xFF, 0xFF, 0xFC,
+      0x7F, 0xFF, 0xFF, 0xFC, 0xFF, 0xFF, 0xFF, 0xF1, 0xFF, 0xFF,
+      0xFF, 0xF3, 0xFF, 0xFF, 0xFF, 0xCF, 0xFF, 0xFF, 0xFF, 0x8F,
+      0xFF, 0xFF, 0xFE, 0x3F, 0xFF, 0xFF, 0xFE, 0x7F, 0xFF, 0xFF,
+      0x80, 0x01, 0xFF, 0xFF, 0xFF, 0xF1, 0xFF};
+  ESP_LOGI(TAG, "Sending exact captured HCI line 20");
+  if (this->write_(frame)) {
+    ESP_LOGI(TAG, "Captured LINE 20 write OK");
+  } else {
+    ESP_LOGW(TAG, "Captured LINE 20 write failed");
+  }
 }
 
 void ThermoPrinter::set_pause_(uint32_t milliseconds) {
