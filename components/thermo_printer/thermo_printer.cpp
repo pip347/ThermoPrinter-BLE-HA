@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cinttypes>
 #include <cstring>
 
 #ifdef USE_ESP32
@@ -250,7 +251,7 @@ void ThermoPrinter::send_end_() {
 
 void ThermoPrinter::set_pause_(uint32_t milliseconds) {
   this->pause_until_millis_ = millis() + milliseconds;
-  ESP_LOGI(TAG, "Pause raster for %u ms", milliseconds);
+  ESP_LOGI(TAG, "Pause raster for %" PRIu32 " ms", milliseconds);
 }
 
 std::vector<uint8_t> ThermoPrinter::build_line_frame_(uint16_t line_number) {
@@ -265,6 +266,7 @@ std::vector<uint8_t> ThermoPrinter::build_line_frame_(uint16_t line_number) {
       frame[3 + byte_index] = this->text_rows_[line_number][byte_index];
     }
   }
+
   return frame;
 }
 
@@ -494,3 +496,5 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
       break;
   }
 }
+
+#endif
