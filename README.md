@@ -45,6 +45,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | External-component handshake | Updated to response-driven 5A01/5A0A/5A0B transitions with 500 ms bounded retries |
 | Corrected firmware OTA | Installed `137f1a19fbf88d548c4307b978a8b8a9591c6b98`; reboot reached ESTABLISHED BLE and Home Assistant API |
 | First live handshake retest | FFE1 INIT writes at 0x0025 returned status 0 repeatedly, but FFE2 returned no 5A01; status stayed BUSY with no paper |
+| FFE2 fallback registration finding | The full sequence reached START, all 140 lines, and END with status 0 writes, but no FFE2 notification was logged; service discovery fell back to notify handle 0x0026 and notification registration had only been attempted when UUID lookup succeeded |
 
 ## ESPHome MCP verification
 

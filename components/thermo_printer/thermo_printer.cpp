@@ -177,6 +177,13 @@ void ThermoPrinter::print_text(const std::string &text) {
       ESP_LOGI(TAG, "FFE2 notification registration: %s",
                esp_err_to_name(notify_status));
     }
+    else {
+      esp_err_t notify_status =
+          this->parent()->register_for_notify(this->notify_handle_);
+      ESP_LOGI(TAG,
+               "FFE2 fallback notification registration handle=0x%04X: %s",
+               this->notify_handle_, esp_err_to_name(notify_status));
+    }
   }
 
   if (!this->parent()->connected()) {
@@ -462,12 +469,20 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
       ESP_LOGI(TAG,
                "FFE1 write handle=0x%04X FFE2 notify handle=0x%04X",
                this->write_handle_, this->notify_handle_);
+      this->publish_status_("CONNECTED");
 
       if (notify_characteristic != nullptr) {
         esp_err_t notify_status =
             this->parent()->register_for_notify(notify_characteristic->handle);
         ESP_LOGI(TAG, "FFE2 notification registration: %s",
                  esp_err_to_name(notify_status));
+      }
+      else {
+        esp_err_t notify_status =
+            this->parent()->register_for_notify(this->notify_handle_);
+        ESP_LOGI(TAG,
+                 "FFE2 fallback notification registration handle=0x%04X: %s",
+                 this->notify_handle_, esp_err_to_name(notify_status));
       }
 
       esp_err_t local_mtu = esp_ble_gatt_set_local_mtu(128);
