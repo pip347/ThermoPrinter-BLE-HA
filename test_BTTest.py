@@ -35,6 +35,8 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('register_for_notify(this->notify_handle_)', cpp)
         self.assertIn('FALLBACK_NOTIFY_CCCD_HANDLE', cpp)
         self.assertIn('esp_ble_gattc_write_char_descr', cpp)
+        self.assertIn('ESP_GATTC_WRITE_DESCR_EVT', cpp)
+        self.assertIn('cccd_write_due_millis_', cpp)
 
     def test_one_line_capture_probe_is_configured(self):
         workspace = Path(BTTest.__file__).resolve().parent

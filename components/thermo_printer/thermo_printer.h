@@ -63,6 +63,7 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
   void send_line_(uint16_t line_number);
   void send_end_();
   void send_capture_line_();
+  void enable_notifications_();
   void build_text_rows_();
   std::vector<uint8_t> build_line_frame_(uint16_t line_number);
   void set_pause_(uint32_t milliseconds);
@@ -82,6 +83,8 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
   uint8_t init_retry_count_{0};
   uint8_t handshake_a_retry_count_{0};
   uint8_t handshake_b_retry_count_{0};
+  bool cccd_write_pending_{false};
+  uint32_t cccd_write_due_millis_{0};
 };
 
 }  // namespace esphome::thermo_printer

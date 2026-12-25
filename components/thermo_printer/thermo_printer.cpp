@@ -43,7 +43,43 @@ void ThermoPrinter::dump_config() {
   ESP_LOGCONFIG(TAG, "  Raster height: %u rows", PRINT_HEIGHT_ROWS);
 }
 
+void ThermoPrinter::enable_notifications_() {
+  if (this->parent() == nullptr) {
+    return;
+  }
+  esp_err_t notify_status =
+      this->parent()->register_for_notify(this->notify_handle_);
+  ESP_LOGI(TAG,
+           "FFE2 notification registration handle=0x%04X: %s",
+           this->notify_handle_, esp_err_to_name(notify_status));
+  this->cccd_write_pending_ = true;
+  this->cccd_write_due_millis_ = millis() + 100;
+}
+
 void ThermoPrinter::loop() {
+  if (this->cccd_write_pending_ &&
+      millis() >= this->cccd_write_due_millis_) {
+    if (this->parent() != nullptr &&
+        this->parent()->connected()) {
+      this->cccd_write_pending_ = false;
+      uint8_t cccd_enable[2] = {0x01, 0x00};
+      esp_err_t cccd_status = esp_ble_gattc_write_char_descr(
+          this->parent()->get_gattc_if(),
+          this->parent()->get_conn_id(),
+          FALLBACK_NOTIFY_CCCD_HANDLE,
+          sizeof(cccd_enable),
+          cccd_enable,
+          ESP_GATT_WRITE_TYPE_RSP,
+          ESP_GATT_AUTH_REQ_NONE);
+      ESP_LOGI(TAG,
+               "FFE2 CCCD 0x%04X write: %s",
+               FALLBACK_NOTIFY_CCCD_HANDLE,
+               esp_err_to_name(cccd_status));
+    } else {
+      this->cccd_write_due_millis_ = millis() + 500;
+    }
+  }
+
   if (this->state_ == PrintState::WAIT_CONNECT) {
     if (this->node_state == espbt::ClientState::ESTABLISHED &&
         this->write_handle_ != 0 &&
@@ -197,25 +233,7 @@ void ThermoPrinter::print_text(const std::string &text) {
     ESP_LOGI(TAG,
              "Lazily discovered FFE1=0x%04X FFE2=0x%04X",
              this->write_handle_, this->notify_handle_);
-    esp_err_t notify_status =
-        this->parent()->register_for_notify(this->notify_handle_);
-    ESP_LOGI(TAG,
-             "FFE2 notification registration handle=0x%04X: %s",
-             this->notify_handle_, esp_err_to_name(notify_status));
-
-    uint8_t cccd_enable[2] = {0x01, 0x00};
-    esp_err_t cccd_status = esp_ble_gattc_write_char_descr(
-        this->parent()->get_gattc_if(),
-        this->parent()->get_conn_id(),
-        FALLBACK_NOTIFY_CCCD_HANDLE,
-        sizeof(cccd_enable),
-        cccd_enable,
-        ESP_GATT_WRITE_TYPE_RSP,
-        ESP_GATT_AUTH_REQ_NONE);
-    ESP_LOGI(TAG,
-             "FFE2 CCCD 0x%04X write: %s",
-             FALLBACK_NOTIFY_CCCD_HANDLE,
-             esp_err_to_name(cccd_status));
+    this->enable_notifications_();
   }
 
   if (!this->parent()->connected()) {
@@ -600,26 +618,7 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
                "FFE1 write handle=0x%04X FFE2 notify handle=0x%04X",
                this->write_handle_, this->notify_handle_);
       this->publish_status_("CONNECTED");
-
-      esp_err_t notify_status =
-          this->parent()->register_for_notify(this->notify_handle_);
-      ESP_LOGI(TAG,
-               "FFE2 notification registration handle=0x%04X: %s",
-               this->notify_handle_, esp_err_to_name(notify_status));
-
-      uint8_t cccd_enable[2] = {0x01, 0x00};
-      esp_err_t cccd_status = esp_ble_gattc_write_char_descr(
-          this->parent()->get_gattc_if(),
-          this->parent()->get_conn_id(),
-          FALLBACK_NOTIFY_CCCD_HANDLE,
-          sizeof(cccd_enable),
-          cccd_enable,
-          ESP_GATT_WRITE_TYPE_RSP,
-          ESP_GATT_AUTH_REQ_NONE);
-      ESP_LOGI(TAG,
-               "FFE2 CCCD 0x%04X write: %s",
-               FALLBACK_NOTIFY_CCCD_HANDLE,
-               esp_err_to_name(cccd_status));
+      this->enable_notifications_();
 
       esp_err_t local_mtu = esp_ble_gatt_set_local_mtu(128);
       ESP_LOGI(TAG, "Local MTU 128: %s", esp_err_to_name(local_mtu));
@@ -683,9 +682,21 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
                param->write.handle, param->write.status);
       break;
 
+    case ESP_GATTC_WRITE_DESCR_EVT:
+      ESP_LOGI(TAG, "Descriptor write handle=0x%04X status=%d",
+               param->write.handle, param->write.status);
+      if (param->write.status == ESP_GATT_OK &&
+          param->write.handle == FALLBACK_NOTIFY_CCCD_HANDLE) {
+        this->publish_status_("CONNECTED");
+        ESP_LOGI(TAG, "FFE2 CCCD 0x0027 notifications enabled");
+      }
+      break;
+
     case ESP_GATTC_DISCONNECT_EVT:
       this->write_handle_ = 0;
       this->notify_handle_ = 0;
+      this->cccd_write_pending_ = false;
+      this->cccd_write_due_millis_ = 0;
       this->node_state = espbt::ClientState::IDLE;
       this->state_ = PrintState::IDLE;
       this->publish_status_("DISCONNECTED");
