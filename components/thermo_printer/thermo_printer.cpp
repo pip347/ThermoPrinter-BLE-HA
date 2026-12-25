@@ -145,9 +145,29 @@ void ThermoPrinter::print_text(const std::string &text) {
   }
 
   this->parent()->set_enabled(true);
-  if (!this->parent()->connected() ||
-      this->node_state != espbt::ClientState::ESTABLISHED ||
-      this->write_handle_ == 0) {
+  if (this->write_handle_ == 0) {
+    auto *write_characteristic =
+        this->parent()->get_characteristic(SERVICE_UUID, WRITE_UUID);
+    auto *notify_characteristic =
+        this->parent()->get_characteristic(SERVICE_UUID, NOTIFY_UUID);
+    this->write_handle_ =
+        write_characteristic != nullptr ? write_characteristic->handle :
+                                          FALLBACK_WRITE_HANDLE;
+    this->notify_handle_ =
+        notify_characteristic != nullptr ? notify_characteristic->handle :
+                                           FALLBACK_NOTIFY_HANDLE;
+    ESP_LOGI(TAG,
+             "Lazily discovered FFE1=0x%04X FFE2=0x%04X",
+             this->write_handle_, this->notify_handle_);
+    if (notify_characteristic != nullptr) {
+      esp_err_t notify_status =
+          this->parent()->register_for_notify(notify_characteristic->handle);
+      ESP_LOGI(TAG, "FFE2 notification registration: %s",
+               esp_err_to_name(notify_status));
+    }
+  }
+
+  if (!this->parent()->connected()) {
     this->state_ = PrintState::WAIT_CONNECT;
     this->parent()->connect();
     return;
