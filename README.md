@@ -58,6 +58,8 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Handshake repeat fix | Live exact replay repeatedly logged INIT/A/B three times because notifications were unavailable; fallback now sends one INIT, then advances once to A, B, and START |
 | Completion timing fix | The latest exact replay sent END 1 second after line 139; the component now waits up to 30 seconds for 5A06 and sends END only on completion or timeout |
 | Live completion-wait retest | The exact replay used one INIT/A/B sequence and waited for 5A06 instead of sending END 1 second after line 139; all 140 frames still reached status 0, status reached DONE, and paper remained stationary |
+| Windows/ESP isolation | With the ESP32 disconnected, Windows/Bleak replayed the captured job and visibly moved/emitted paper. The identical ESP exact replay reached DONE but did not move paper |
+| FFE2 subscribe isolation | Pressing the explicit subscribe action returned FFE2 register ESP_OK but ESP_GATTC_REG_FOR_NOTIFY status 135; descriptor discovery returned status 10 with count 0, so no 0x2902 CCCD handle was available |
 | Explicit FFE2 subscribe action | Added “Thermo Printer Subscribe FFE2” button/native API action to retry notification registration and CCCD 0x0027 independently of printing |
 | Real CCCD discovery | Replaced the assumed 0x0027 descriptor handle with cache discovery of the 0x2902 descriptor under FFE2; 0x0027 returned ESP_GATT_INVALID_HANDLE |
 
