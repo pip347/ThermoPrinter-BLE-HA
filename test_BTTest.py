@@ -35,6 +35,7 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('this->send_handshake_b_();', cpp)
         self.assertIn('case PrintState::WAIT_START:', cpp)
         self.assertIn('this->send_start_();', cpp)
+        self.assertIn('millis() + 42225', cpp)
         self.assertIn('register_for_notify(this->notify_handle_)', cpp)
         self.assertIn('esp_ble_gattc_write_char_descr', cpp)
         self.assertIn('ESP_GATTC_WRITE_DESCR_EVT', cpp)

@@ -413,7 +413,10 @@ void ThermoPrinter::send_handshake_b_() {
   if (this->write_(frame)) {
     this->handshake_b_retry_count_++;
     this->state_ = PrintState::WAIT_START;
-    this->next_action_millis_ = millis() + 500;
+    this->next_action_millis_ = millis() + 42225;
+    ESP_LOGI(TAG,
+             "Waiting for captured-style 5A0B->START interval (%" PRIu32 " ms)",
+             42225);
   }
 }
 
