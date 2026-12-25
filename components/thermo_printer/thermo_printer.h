@@ -74,6 +74,9 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
   uint16_t line_number_{0};
   std::string print_text_;
   std::vector<std::vector<uint8_t>> text_rows_;
+  uint8_t init_retry_count_{0};
+  uint8_t handshake_a_retry_count_{0};
+  uint8_t handshake_b_retry_count_{0};
 };
 
 }  // namespace esphome::thermo_printer

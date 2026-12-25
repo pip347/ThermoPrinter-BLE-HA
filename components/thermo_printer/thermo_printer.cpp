@@ -71,13 +71,25 @@ void ThermoPrinter::loop() {
 
   switch (this->state_) {
     case PrintState::WAIT_HANDSHAKE_A:
-      this->send_init_();
+      if (this->init_retry_count_ < 3) {
+        this->send_init_();
+      } else {
+        this->send_handshake_a_();
+      }
       break;
     case PrintState::WAIT_HANDSHAKE_B:
-      this->send_handshake_a_();
+      if (this->handshake_a_retry_count_ < 3) {
+        this->send_handshake_a_();
+      } else {
+        this->send_handshake_b_();
+      }
       break;
     case PrintState::WAIT_START:
-      this->send_handshake_b_();
+      if (this->handshake_b_retry_count_ < 3) {
+        this->send_handshake_b_();
+      } else {
+        this->send_start_();
+      }
       break;
     case PrintState::SEND_LINES:
       this->send_line_(this->line_number_);
@@ -132,6 +144,9 @@ void ThermoPrinter::print_text(const std::string &text) {
 
   this->print_text_ = text;
   this->line_number_ = 0;
+  this->init_retry_count_ = 0;
+  this->handshake_a_retry_count_ = 0;
+  this->handshake_b_retry_count_ = 0;
   this->build_text_rows_();
   this->publish_status_("BUSY");
 
@@ -205,6 +220,7 @@ void ThermoPrinter::send_init_() {
       0x00, 0x00, 0x00, 0x00, 0x00};
   ESP_LOGI(TAG, "Sending INIT");
   if (this->write_(frame)) {
+    this->init_retry_count_++;
     this->state_ = PrintState::WAIT_HANDSHAKE_A;
     this->next_action_millis_ = millis() + 500;
   }
@@ -216,6 +232,7 @@ void ThermoPrinter::send_handshake_a_() {
       0x50, 0xBD, 0x8E, 0x03, 0x08};
   ESP_LOGI(TAG, "Sending HANDSHAKE A");
   if (this->write_(frame)) {
+    this->handshake_a_retry_count_++;
     this->state_ = PrintState::WAIT_HANDSHAKE_B;
     this->next_action_millis_ = millis() + 500;
   }
@@ -227,6 +244,7 @@ void ThermoPrinter::send_handshake_b_() {
       0xEF, 0x1D, 0x9C, 0xDD, 0x96};
   ESP_LOGI(TAG, "Sending HANDSHAKE B");
   if (this->write_(frame)) {
+    this->handshake_b_retry_count_++;
     this->state_ = PrintState::WAIT_START;
     this->next_action_millis_ = millis() + 500;
   }

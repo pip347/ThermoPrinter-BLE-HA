@@ -29,6 +29,9 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('status.rfind("5A0A", 0)', cpp)
         self.assertIn('status.rfind("5A0B", 0)', cpp)
         self.assertIn('status.rfind("5A06", 0)', cpp)
+        self.assertIn('init_retry_count_ < 3', cpp)
+        self.assertIn('handshake_a_retry_count_ < 3', cpp)
+        self.assertIn('handshake_b_retry_count_ < 3', cpp)
 
     def test_rows_are_140_complete_payloads(self):
         rows = BTTest.build_bitmap_test_rows()
