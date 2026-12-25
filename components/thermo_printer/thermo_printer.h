@@ -73,6 +73,7 @@ class ThermoPrinter : public ble_client::BLEClientNode, public Component {
 
   uint16_t write_handle_{0};
   uint16_t notify_handle_{0};
+  uint16_t cccd_handle_{0};
   PrintState state_{PrintState::IDLE};
   uint32_t next_action_millis_{0};
   uint32_t pause_until_millis_{0};

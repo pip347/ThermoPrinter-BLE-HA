@@ -23,7 +23,6 @@ static const espbt::ESPBTUUID NOTIFY_UUID = espbt::ESPBTUUID::from_uint16(0xFFE2
 
 static constexpr uint16_t FALLBACK_WRITE_HANDLE = 0x0025;
 static constexpr uint16_t FALLBACK_NOTIFY_HANDLE = 0x0026;
-static constexpr uint16_t FALLBACK_NOTIFY_CCCD_HANDLE = 0x0027;
 static constexpr uint16_t PRINT_WIDTH_DOTS = 424;
 static constexpr uint16_t PRINT_HEIGHT_ROWS = 140;
 static constexpr uint16_t RASTER_PAYLOAD_BYTES = 53;
@@ -52,6 +51,42 @@ void ThermoPrinter::enable_notifications_() {
   ESP_LOGI(TAG,
            "FFE2 notification registration handle=0x%04X: %s",
            this->notify_handle_, esp_err_to_name(notify_status));
+
+  esp_gattc_descr_elem_t descriptors[10];
+  uint16_t descriptor_count = 10;
+  esp_gatt_status_t descriptor_status =
+      esp_ble_gattc_get_all_descr(
+          this->parent()->get_gattc_if(),
+          this->parent()->get_conn_id(),
+          this->notify_handle_,
+          descriptors,
+          &descriptor_count,
+          0);
+  ESP_LOGI(TAG,
+           "FFE2 descriptor discovery status=%d count=%u",
+           descriptor_status, descriptor_count);
+
+  this->cccd_handle_ = 0;
+  for (uint16_t i = 0; i < descriptor_count; i++) {
+    ESP_LOGI(TAG,
+             "FFE2 descriptor[%u] handle=0x%04X len=%u",
+             i, descriptors[i].handle, descriptors[i].uuid.len);
+    if (descriptors[i].uuid.len == 2 &&
+        descriptors[i].uuid.uuid.uuid16 == ESP_GATT_UUID_CHAR_CLIENT_CONFIG) {
+      this->cccd_handle_ = descriptors[i].handle;
+      ESP_LOGI(TAG,
+               "FFE2 CCCD discovered handle=0x%04X",
+               this->cccd_handle_);
+      break;
+    }
+  }
+
+  if (this->cccd_handle_ == 0) {
+    ESP_LOGW(TAG, "FFE2 0x2902 CCCD descriptor not found");
+    this->cccd_write_pending_ = false;
+    return;
+  }
+
   this->cccd_write_pending_ = true;
   this->cccd_write_due_millis_ = millis() + 100;
 }
@@ -66,14 +101,14 @@ void ThermoPrinter::loop() {
       esp_err_t cccd_status = esp_ble_gattc_write_char_descr(
           this->parent()->get_gattc_if(),
           this->parent()->get_conn_id(),
-          FALLBACK_NOTIFY_CCCD_HANDLE,
+          this->cccd_handle_,
           sizeof(cccd_enable),
           cccd_enable,
           ESP_GATT_WRITE_TYPE_RSP,
           ESP_GATT_AUTH_REQ_NONE);
       ESP_LOGI(TAG,
                "FFE2 CCCD 0x%04X write: %s",
-               FALLBACK_NOTIFY_CCCD_HANDLE,
+               this->cccd_handle_,
                esp_err_to_name(cccd_status));
     } else {
       this->cccd_write_due_millis_ = millis() + 500;
@@ -686,15 +721,18 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
       ESP_LOGI(TAG, "Descriptor write handle=0x%04X status=%d",
                param->write.handle, param->write.status);
       if (param->write.status == ESP_GATT_OK &&
-          param->write.handle == FALLBACK_NOTIFY_CCCD_HANDLE) {
+          param->write.handle == this->cccd_handle_) {
         this->publish_status_("CONNECTED");
-        ESP_LOGI(TAG, "FFE2 CCCD 0x0027 notifications enabled");
+        ESP_LOGI(TAG,
+                 "FFE2 CCCD 0x%04X notifications enabled",
+                 this->cccd_handle_);
       }
       break;
 
     case ESP_GATTC_DISCONNECT_EVT:
       this->write_handle_ = 0;
       this->notify_handle_ = 0;
+      this->cccd_handle_ = 0;
       this->cccd_write_pending_ = false;
       this->cccd_write_due_millis_ = 0;
       this->node_state = espbt::ClientState::IDLE;

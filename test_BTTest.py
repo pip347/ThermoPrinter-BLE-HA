@@ -36,10 +36,11 @@ class BitmapTestFrameTests(unittest.TestCase):
         self.assertIn('case PrintState::WAIT_START:', cpp)
         self.assertIn('this->send_start_();', cpp)
         self.assertIn('register_for_notify(this->notify_handle_)', cpp)
-        self.assertIn('FALLBACK_NOTIFY_CCCD_HANDLE', cpp)
         self.assertIn('esp_ble_gattc_write_char_descr', cpp)
         self.assertIn('ESP_GATTC_WRITE_DESCR_EVT', cpp)
         self.assertIn('cccd_write_due_millis_', cpp)
+        self.assertIn('esp_ble_gattc_get_all_descr', cpp)
+        self.assertIn('ESP_GATT_UUID_CHAR_CLIENT_CONFIG', cpp)
         self.assertIn('subscribe_notifications', cpp)
         self.assertIn('millis() + 30000', cpp)
 
