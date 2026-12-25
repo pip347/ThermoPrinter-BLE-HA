@@ -278,6 +278,7 @@ The script restores the captured frame bytes byte-for-byte and does not regenera
 | ESP32 explicit disconnect behavior | 5-second startup auto-connect verified; pressed Disconnect remained off for 12 seconds; Connect restored GATT; unexpected disconnect reconnection is implemented with a 2-second delay |
 | ESPHome external component | Added `components/thermo_printer` with FFE1/FFE2 discovery, notification callbacks, text raster generation, print state sequencing, and GitHub external-source configuration |
 | ESPHome external-component live test | GitHub import compiled and OTA uploaded; live sequence sent INIT/A/B/START/line 0/line 139/END on FFE1 handle `0x0025`, all write callbacks reported status 0 |
+| External-component handshake correction | INIT/A/B/START sequencing changed from fixed 100 ms advancement to `5A01`/`5A0A`/`5A0B` response-driven transitions with 500 ms bounded retries; live paper retest pending |
 | ESP32 slowed raw raster | 50 ms line pacing; INIT/0x5A0A/0x5A0B/START/line 0/line 139 returned `ESP_OK`; no FFE2 status or physical paper emission was confirmed |
 | ESP32 MTU/CCCD retest | Local/requested MTU reached 128; direct FFE2 registration and CCCD `0x0027` write returned `ESP_OK`; no FFE2 status notification or confirmed paper output was observed |
 | Windows protocol isolation replay | Received `5A01`, `5A0A`, `5A0B`, `5A02`, and `5A06008C0100000000000000` from the same printer; ESP rerun timed out waiting for `5A06` |

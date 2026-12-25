@@ -70,17 +70,14 @@ void ThermoPrinter::loop() {
   }
 
   switch (this->state_) {
-    case PrintState::INIT:
+    case PrintState::WAIT_HANDSHAKE_A:
       this->send_init_();
       break;
-    case PrintState::WAIT_HANDSHAKE_A:
+    case PrintState::WAIT_HANDSHAKE_B:
       this->send_handshake_a_();
       break;
-    case PrintState::WAIT_HANDSHAKE_B:
-      this->send_handshake_b_();
-      break;
     case PrintState::WAIT_START:
-      this->send_start_();
+      this->send_handshake_b_();
       break;
     case PrintState::SEND_LINES:
       this->send_line_(this->line_number_);
@@ -209,7 +206,7 @@ void ThermoPrinter::send_init_() {
   ESP_LOGI(TAG, "Sending INIT");
   if (this->write_(frame)) {
     this->state_ = PrintState::WAIT_HANDSHAKE_A;
-    this->next_action_millis_ = millis() + 100;
+    this->next_action_millis_ = millis() + 500;
   }
 }
 
@@ -220,7 +217,7 @@ void ThermoPrinter::send_handshake_a_() {
   ESP_LOGI(TAG, "Sending HANDSHAKE A");
   if (this->write_(frame)) {
     this->state_ = PrintState::WAIT_HANDSHAKE_B;
-    this->next_action_millis_ = millis() + 100;
+    this->next_action_millis_ = millis() + 500;
   }
 }
 
@@ -231,7 +228,7 @@ void ThermoPrinter::send_handshake_b_() {
   ESP_LOGI(TAG, "Sending HANDSHAKE B");
   if (this->write_(frame)) {
     this->state_ = PrintState::WAIT_START;
-    this->next_action_millis_ = millis() + 100;
+    this->next_action_millis_ = millis() + 500;
   }
 }
 
@@ -493,7 +490,20 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
         ESP_LOGI(TAG, "Notify: %s", status.c_str());
         this->publish_status_(status);
 
-        if (status.rfind("5A07", 0) == 0) {
+        if (status.rfind("5A01", 0) == 0 &&
+            this->state_ == PrintState::WAIT_HANDSHAKE_A) {
+          this->send_handshake_a_();
+        } else if (status.rfind("5A0A", 0) == 0 &&
+                   this->state_ == PrintState::WAIT_HANDSHAKE_B) {
+          this->send_handshake_b_();
+        } else if (status.rfind("5A0B", 0) == 0 &&
+                   this->state_ == PrintState::WAIT_START) {
+          this->send_start_();
+        } else if (status.rfind("5A06", 0) == 0 &&
+                   (this->state_ == PrintState::SEND_LINES ||
+                    this->state_ == PrintState::WAIT_END)) {
+          this->send_end_();
+        } else if (status.rfind("5A07", 0) == 0) {
           this->set_pause_(590);
         }
       }

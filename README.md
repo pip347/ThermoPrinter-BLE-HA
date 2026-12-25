@@ -42,6 +42,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | ESP32 transport live test | Verified `ESP_OK` for INIT, 0x5A0A handshake, 0x5A0B handshake, and START writes |
 | ESP32 explicit BLE connection | Startup auto-connect is enabled; Connect establishes GATT; Disconnect remains disconnected |
 | ESPHome external component | Implemented in `components/thermo_printer`; GitHub import example added |
+| External-component handshake | Updated to response-driven 5A01/5A0A/5A0B transitions with 500 ms bounded retries |
 
 ## ESPHome MCP verification
 
@@ -605,9 +606,12 @@ Verified on the live ESP32:
 - END was sent after the 140-line transmission.
 - The full print sequence reached FFE1 in the component state machine.
 
-No FFE2 status notification was logged during this component test. Physical thermal-paper output
-has not been established by this log-only test and should be confirmed by a paper photo or a
-direct check of emitted paper.
+No FFE2 status notification was logged during that component test. The subsequent component
+revision changed the print state machine to follow `5A01`, `5A0A`, `5A0B`, and `5A06` notify
+responses instead of advancing all handshake stages on fixed 100 ms timers. The response-driven
+states use 500 ms bounded retries for live configurations where FFE2 notifications are not
+delivered. Physical thermal-paper output still requires a live retest and paper photo or direct
+observation.
 
 ## Recommended next tests
 

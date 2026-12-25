@@ -19,6 +19,17 @@ class BitmapTestFrameTests(unittest.TestCase):
             ),
         )
 
+    def test_external_component_uses_response_driven_handshake(self):
+        workspace = Path(BTTest.__file__).resolve().parent
+        cpp = (workspace / "components" / "thermo_printer" / "thermo_printer.cpp").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('status.rfind("5A01", 0)', cpp)
+        self.assertIn('status.rfind("5A0A", 0)', cpp)
+        self.assertIn('status.rfind("5A0B", 0)', cpp)
+        self.assertIn('status.rfind("5A06", 0)', cpp)
+
     def test_rows_are_140_complete_payloads(self):
         rows = BTTest.build_bitmap_test_rows()
 
