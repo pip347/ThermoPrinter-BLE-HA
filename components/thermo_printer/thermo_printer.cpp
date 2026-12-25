@@ -497,4 +497,6 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
   }
 }
 
+}  // namespace esphome::thermo_printer
+
 #endif
