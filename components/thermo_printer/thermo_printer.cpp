@@ -198,6 +198,11 @@ void ThermoPrinter::print_text(const std::string &text) {
                "FFE2 fallback CCCD 0x%04X write: %s",
                FALLBACK_NOTIFY_CCCD_HANDLE,
                esp_err_to_name(cccd_status));
+      if (cccd_status == ESP_OK) {
+        this->node_state = espbt::ClientState::ESTABLISHED;
+        this->publish_status_("CONNECTED");
+        ESP_LOGI(TAG, "FFE2 CCCD write issued");
+      }
     }
   }
 
@@ -560,17 +565,6 @@ void ThermoPrinter::gattc_event_handler(esp_gattc_cb_event_t event,
     case ESP_GATTC_WRITE_CHAR_EVT:
       ESP_LOGI(TAG, "Write handle=0x%04X status=%d",
                param->write.handle, param->write.status);
-      break;
-
-    case ESP_GATTC_WRITE_DESCR_EVT:
-      ESP_LOGI(TAG, "Descriptor handle=0x%04X status=%d",
-               param->write_descr.handle, param->write_descr.status);
-      if (param->write_descr.status == ESP_GATT_OK &&
-          param->write_descr.handle == FALLBACK_NOTIFY_CCCD_HANDLE) {
-        this->node_state = espbt::ClientState::ESTABLISHED;
-        this->publish_status_("CONNECTED");
-        ESP_LOGI(TAG, "FFE2 CCCD notifications established");
-      }
       break;
 
     case ESP_GATTC_DISCONNECT_EVT:
