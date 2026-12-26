@@ -281,3 +281,37 @@ def build_layout_test_rows() -> list[bytes]:
                 rows[row_index][dot_index // 8] |= 1 << (7 - dot_index % 8)
 
     return [bytes(row) if bytes(row) != blank else blank for row in rows]
+
+
+def build_diagnostic_rows() -> list[bytes]:
+    """Build an edge-marked raster page for isolating print-artifact locations."""
+    rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
+
+    def set_dot(row_index: int, dot_index: int) -> None:
+        if 0 <= row_index < PRINT_HEIGHT_ROWS and 0 <= dot_index < PRINT_WIDTH_DOTS:
+            rows[row_index][dot_index // 8] |= 1 << (7 - dot_index % 8)
+
+    for row_index in range(PRINT_HEIGHT_ROWS):
+        set_dot(row_index, 0)
+        set_dot(row_index, PRINT_WIDTH_DOTS - 1)
+
+    for dot_index in range(PRINT_WIDTH_DOTS):
+        set_dot(0, dot_index)
+        set_dot(PRINT_HEIGHT_ROWS - 1, dot_index)
+
+    for dot_index in range(32, PRINT_WIDTH_DOTS, 32):
+        for row_index in range(0, 140, 10):
+            set_dot(row_index, dot_index)
+
+    for dot_index in range(384, PRINT_WIDTH_DOTS, 8):
+        for row_index in range(20, 120):
+            set_dot(row_index, dot_index)
+
+    for dot_index in range(384, PRINT_WIDTH_DOTS):
+        set_dot(125, dot_index)
+
+    for dot_index in (385, 393, 401, 409, 417, 423):
+        for row_index in range(128, 136):
+            set_dot(row_index, dot_index)
+
+    return [bytes(row) for row in rows]

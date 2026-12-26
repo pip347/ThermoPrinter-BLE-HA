@@ -509,9 +509,17 @@ The reverse-engineered layout can be tested with:
 - Isolated adjacent-byte lanes
 - 140-row binary numbering
 - Combined border/cross/band/corner layout
+- Right-edge byte markers and 384-to-423-dot zone markers
 
 The `build_text_rows()` helper does not prove that all thermal printer models interpret raster
 data identically. Use a new GATT capture if visual output differs.
+
+The diagnostic raster is available from the Print diagnostic page button and
+`thermo_printer_ble.print_diagnostic_page` action. It marks the left and right edges, selected
+32-dot ruler positions, the 384-to-423-dot zone, and individual right-edge markers. It is intended
+to distinguish payload defects from printer-head or thermal-artifact defects. The bundled
+captured raster remains unchanged so replay behavior can still be compared against the original
+capture.
 
 ## Capturing a new printer job
 

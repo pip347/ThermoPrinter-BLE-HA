@@ -21,7 +21,10 @@ async def async_setup_entry(
     runtime: ThermoPrinterRuntime = entry.runtime_data
     async_add_entities(
         [
+            ThermoPrinterConnectButton(entry, runtime),
+            ThermoPrinterDisconnectButton(entry, runtime),
             ThermoPrinterTestPageButton(entry, runtime),
+            ThermoPrinterDiagnosticButton(entry, runtime),
             ThermoPrinterReplayButton(entry, runtime),
         ]
     )
@@ -84,3 +87,63 @@ class ThermoPrinterReplayButton(ThermoPrinterBaseButton):
     async def async_press(self) -> None:
         """Replay the captured job."""
         await self._runtime.async_print_capture_replay()
+
+
+class ThermoPrinterDiagnosticButton(ThermoPrinterBaseButton):
+    """Print a right-edge raster diagnostic page."""
+
+    _attr_name = "Print diagnostic page"
+    _attr_icon = "mdi:ruler-square"
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: ThermoPrinterRuntime,
+    ) -> None:
+        """Initialize the diagnostic-page button."""
+        super().__init__(entry, runtime)
+        self._attr_unique_id = f"{entry.entry_id}_print_diagnostic_page"
+
+    async def async_press(self) -> None:
+        """Print the edge-marked diagnostic raster."""
+        await self._runtime.async_print_diagnostic_page()
+
+
+class ThermoPrinterConnectButton(ThermoPrinterBaseButton):
+    """Connect to the printer."""
+
+    _attr_name = "Connect"
+    _attr_icon = "mdi:bluetooth-connect"
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: ThermoPrinterRuntime,
+    ) -> None:
+        """Initialize the connect button."""
+        super().__init__(entry, runtime)
+        self._attr_unique_id = f"{entry.entry_id}_connect"
+
+    async def async_press(self) -> None:
+        """Connect and subscribe to printer notifications."""
+        await self._runtime.async_connect()
+
+
+class ThermoPrinterDisconnectButton(ThermoPrinterBaseButton):
+    """Disconnect from the printer."""
+
+    _attr_name = "Disconnect"
+    _attr_icon = "mdi:bluetooth-off"
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: ThermoPrinterRuntime,
+    ) -> None:
+        """Initialize the disconnect button."""
+        super().__init__(entry, runtime)
+        self._attr_unique_id = f"{entry.entry_id}_disconnect"
+
+    async def async_press(self) -> None:
+        """Disconnect from the printer."""
+        await self._runtime.async_disconnect()

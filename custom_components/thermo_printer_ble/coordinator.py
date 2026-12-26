@@ -30,6 +30,7 @@ from .protocol import (
     START_FRAME,
     build_line_frame,
     build_layout_test_rows,
+    build_diagnostic_rows,
     build_text_rows,
     extract_capture_job,
 )
@@ -266,6 +267,10 @@ class ThermoPrinterRuntime:
     async def async_print_test_page(self) -> None:
         """Print a synthetic 424x140 layout test page."""
         await self.async_print_rows(build_layout_test_rows())
+
+    async def async_print_diagnostic_page(self) -> None:
+        """Print a synthetic edge-marked raster diagnostic page."""
+        await self.async_print_rows(build_diagnostic_rows())
 
     async def async_print_capture_replay(self) -> None:
         """Replay the bundled BTSnoop HCI print job."""

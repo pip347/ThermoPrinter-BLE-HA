@@ -27,6 +27,17 @@ print_test_page:
       selector:
         text:
 
+print_diagnostic_page:
+  name: Print diagnostic page
+  description: Print a 424-dot right-edge raster diagnostic pattern.
+  fields:
+    entry_id:
+      name: Config entry
+      description: The Thermo Printer config entry.
+      required: true
+      selector:
+        text:
+
 replay_capture:
   name: Replay captured job
   description: Replay the bundled BTSnoop HCI captured print job.
