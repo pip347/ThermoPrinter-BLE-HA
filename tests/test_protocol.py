@@ -287,6 +287,15 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(int.from_bytes(end[2:4], "big"), len(line_frames))
         self.assertEqual(len(line_frames), (len(rows) + 1) // 2)
 
+    def test_long_layout_is_split_into_safe_raster_jobs(self) -> None:
+        text = "\n".join(f"Řádek {index}" for index in range(1, 21))
+        rows = protocol.build_layout_rows([{"text": text, "size": "body"}])
+        chunks = protocol.split_raster_rows(rows)
+
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk) <= 140 for chunk in chunks))
+        self.assertEqual([row for chunk in chunks for row in chunk], rows)
+
     def test_bundled_capture_replays_140_rows(self) -> None:
         capture = (
             COMPONENT_ROOT

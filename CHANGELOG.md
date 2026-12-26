@@ -7,6 +7,9 @@
   truncating the final part of the line and improves dynamic text reliability.
 - Increased dynamic raster line pacing to 50 ms and wait up to 250 ms for each
   `5A02` line acknowledgement under slower adapters and Bluetooth stacks.
+- Split variable-height text rasters into 140-row printer jobs. This limits the
+  printer buffer/work queue and ensures a matching END/5A06 completion before paper movement
+  continues to the next raster chunk.
 - Added config-entry selectors to Thermo Printer action fields for easier automation setup.
 - Replaced generated/alternate glyph sets with the supplied ThermoSlab BDF fonts.
 - Added native Title and Body fonts: ThermoSlab Bold 12x24 and ThermoSlab Regular 10x20.

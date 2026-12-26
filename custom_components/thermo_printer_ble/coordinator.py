@@ -36,6 +36,7 @@ from .protocol import (
     build_layout_rows,
     build_text_rows,
     extract_capture_job,
+    split_raster_rows,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -195,13 +196,17 @@ class ThermoPrinterRuntime:
         density_frame: bytes | None = None,
     ) -> None:
         """Frame 48-byte raster rows and print them."""
-        start_frame, line_frames, end_frame = build_job(rows)
-        await self._async_send_job(
-            start_frame,
-            line_frames,
-            end_frame,
-            density_frame=density_frame,
-        )
+        chunks = split_raster_rows(rows)
+        for chunk_index, chunk in enumerate(chunks):
+            start_frame, line_frames, end_frame = build_job(chunk)
+            await self._async_send_job(
+                start_frame,
+                line_frames,
+                end_frame,
+                density_frame=density_frame if chunk_index == 0 else None,
+            )
+            if chunk_index + 1 < len(chunks):
+                await asyncio.sleep(1.0)
 
     async def _async_send_job(
         self,

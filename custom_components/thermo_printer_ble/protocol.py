@@ -78,6 +78,23 @@ def build_job(rows: list[bytes]) -> tuple[bytes, list[bytes], bytes]:
     return start, lines, build_end_frame(len(lines))
 
 
+def split_raster_rows(
+    rows: list[bytes],
+    max_rows: int = PRINT_HEIGHT_ROWS,
+) -> list[list[bytes]]:
+    """Split a variable-height raster into bounded printer jobs."""
+    if max_rows <= 0:
+        raise ValueError("Maximum raster height must be positive")
+    if any(len(row) != RASTER_ROW_BYTES for row in rows):
+        raise ValueError("Raster rows must contain 48 bytes")
+    if not rows:
+        return [rows]
+    return [
+        rows[offset : offset + max_rows]
+        for offset in range(0, len(rows), max_rows)
+    ]
+
+
 def extract_capture_job(
     path: Path,
     job_index: int = 0,
