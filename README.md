@@ -72,6 +72,11 @@ The integration uses:
 
 ## Actions
 
+In the Home Assistant automation editor, choose the **Thermo Printer: Print text**
+action. Select the Thermo Printer config entry in the **Config entry** field. Do not
+use `text.set_value` for printing; that action only stores text in the Text to print
+entity.
+
 Print text:
 
 ```yaml
@@ -102,9 +107,9 @@ data:
 
 Available section sizes:
 
-- `title`: native 16x22-dot glyphs
-- `subtitle`: native 12x16-dot glyphs
-- `body`: native 8x12-dot glyphs
+- `title`: native 16x22-dot Thermal Sans Mono bitmap, 16-dot character advance
+- `subtitle`: native 12x16-dot Thermal Sans Mono bitmap, 12-dot character advance
+- `body`: native 14x18-dot Thermal Sans Mono bitmap, 14-dot character advance
 
 The renderer supports uppercase and lowercase Czech characters, printable ASCII, and common
 typographic/special characters. Unsupported Unicode characters are printed as `?`.

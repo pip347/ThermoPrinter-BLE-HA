@@ -116,15 +116,15 @@ class ProtocolFrameTests(unittest.TestCase):
 
         self.assertEqual(
             (title_width, title_height, title_advance, title_line),
-            (16, 22, 20, 24),
+            (16, 22, 16, 24),
         )
         self.assertEqual(
             (subtitle_width, subtitle_height, subtitle_advance, subtitle_line),
-            (12, 16, 16, 20),
+            (12, 16, 12, 20),
         )
         self.assertEqual(
             (body_width, body_height, body_advance, body_line),
-            (8, 12, 10, 14),
+            (14, 18, 14, 20),
         )
         self.assertEqual(set(title_glyphs), set(subtitle_glyphs))
         self.assertEqual(set(title_glyphs), set(body_glyphs))
@@ -156,6 +156,15 @@ class ProtocolFrameTests(unittest.TestCase):
         )
         self.assertEqual(precomposed, decomposed)
 
+        for size in ("title", "subtitle"):
+            precomposed = protocol.build_layout_rows(
+                [{"text": "Příliš žluťoučký kůň.", "size": size}]
+            )
+            decomposed = protocol.build_layout_rows(
+                [{"text": "Pr\u030ci\u0301lis\u030c z\u030clut\u030couc\u030cky\u0301 ku\u030aň.", "size": size}]
+            )
+            self.assertEqual(precomposed, decomposed)
+
     def test_upper_and_lowercase_native_glyphs_differ(self) -> None:
         upper = protocol.build_layout_rows([{"text": "A", "size": "body"}])
         lower = protocol.build_layout_rows([{"text": "a", "size": "body"}])
@@ -183,13 +192,13 @@ class ProtocolFrameTests(unittest.TestCase):
 
     def test_layout_wraps_before_paper_width(self) -> None:
         title = protocol.build_layout_rows(
-            [{"text": "A" * 20, "size": "title"}]
+            [{"text": "A" * 25, "size": "title"}]
         )
         subtitle = protocol.build_layout_rows(
-            [{"text": "A" * 25, "size": "subtitle"}]
+            [{"text": "A" * 33, "size": "subtitle"}]
         )
         body = protocol.build_layout_rows(
-            [{"text": "A" * 39, "size": "body"}]
+            [{"text": "A" * 27, "size": "body"}]
         )
         self.assertGreater(len(title), 56)
         self.assertGreater(len(subtitle), 52)

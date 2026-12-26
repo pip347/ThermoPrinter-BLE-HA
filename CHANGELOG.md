@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added config-entry selectors to Thermo Printer action fields for easier automation setup.
+- Increased body text to a native 14x18-dot bitmap with direct Czech diacritics and a
+  14-dot advance. Title and subtitle remain 16x22 and 12x16 matrices.
 - Added native title, subtitle, and body bitmap fonts for mixed-size text layouts.
 - Added uppercase/lowercase Czech and printable special-character support.
 - Extended `thermo_printer_ble.print_text` with optional structured `sections`.

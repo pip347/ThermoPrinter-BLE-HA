@@ -516,9 +516,9 @@ For future debugging:
 
 Text is rendered in 384 dots with three bundled native 1-bit bitmap fonts:
 
-- `title`: 16×22-dot glyphs
-- `subtitle`: 12×16-dot glyphs
-- `body`: 8×12-dot glyphs
+- `title`: native Thermal Sans Mono, 16×22-dot matrix, 16-dot advance
+- `subtitle`: native Thermal Sans Mono, 12×16-dot matrix, 12-dot advance
+- `body`: native Thermal Sans Mono, 14×18-dot matrix, 14-dot advance
 
 Behavior:
 
