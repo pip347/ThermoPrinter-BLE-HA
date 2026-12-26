@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CHAR_NOTIFY_UUID,
     CHAR_WRITE_UUID,
+    DENSITY_TEST_FRAME,
     PRINT_HEIGHT_ROWS,
 )
 from .protocol import (
@@ -169,12 +170,15 @@ class ThermoPrinterRuntime:
         self,
         rows: list[bytes],
         line_delays: list[float] | None = None,
+        density_frame: bytes | None = None,
     ) -> None:
         """Run the established print handshake and send 140 raster rows."""
         if len(rows) != PRINT_HEIGHT_ROWS:
             raise ValueError("A print job must contain 140 raster rows")
         if any(len(row) != 53 for row in rows):
             raise ValueError("Each raster row must contain 53 bytes")
+        if density_frame is not None and density_frame != DENSITY_TEST_FRAME:
+            raise ValueError("Unsupported density test frame")
 
         async with self._lock:
             client = await self._ensure_connection()
@@ -217,6 +221,13 @@ class ThermoPrinterRuntime:
                         "No 5A0B response; waiting captured B-to-START interval"
                     )
                     await asyncio.sleep(42.225)
+
+                if density_frame is not None:
+                    await client.write_gatt_char(
+                        CHAR_WRITE_UUID,
+                        density_frame,
+                        response=False,
+                    )
 
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
@@ -276,6 +287,13 @@ class ThermoPrinterRuntime:
     async def async_print_blank_page(self) -> None:
         """Print a zero-payload 424x140 raster blank page."""
         await self.async_print_rows(build_blank_rows())
+
+    async def async_print_blank_density_test(self) -> None:
+        """Print a blank page with the optional 0x5A0C07 density command."""
+        await self.async_print_rows(
+            build_blank_rows(),
+            density_frame=DENSITY_TEST_FRAME,
+        )
 
     async def async_print_capture_replay(self) -> None:
         """Replay the bundled BTSnoop HCI print job."""

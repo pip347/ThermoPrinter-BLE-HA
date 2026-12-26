@@ -464,6 +464,11 @@ A public test used:
 This command is commonly associated with density/black-level behavior. It was not present in
 the captured official print job. Live tests did not establish that it improves the result.
 
+The integration exposes the test only through the Print blank density-test button and
+`thermo_printer_ble.print_blank_density_test` action. It sends `5A0C07` after the 0x5A0B
+handshake and before START, using an all-zero 424×140 raster. It does not add the density frame
+to baseline print, text, test-page, diagnostic, blank-page, or capture-replay sequences.
+
 For future debugging:
 
 - Do not send `5A0C07` as part of the baseline sequence.
@@ -527,6 +532,12 @@ The sparse pattern therefore did not isolate the problem to the original capture
 `thermo_printer_ble.print_blank_page` action. It should be used before changing raster width or
 adding denoising; speckles on the blank page would point to thermal, BLE transport, or printer
 behavior rather than the source bitmap bytes.
+
+Blank-page physical result: speckles remain with every 53-byte payload set to `0x00`. This
+confirms that source bitmap bytes alone do not explain the speckling. Captured replay bytes,
+text generation, and diagnostic payload content have therefore not been changed to mask a
+printer/transport symptom. The next useful test must vary line pacing or printer density/thermal
+behavior, with one variable at a time.
 
 ## Capturing a new printer job
 

@@ -26,6 +26,7 @@ async def async_setup_entry(
             ThermoPrinterTestPageButton(entry, runtime),
             ThermoPrinterDiagnosticButton(entry, runtime),
             ThermoPrinterBlankButton(entry, runtime),
+            ThermoPrinterBlankDensityButton(entry, runtime),
             ThermoPrinterReplayButton(entry, runtime),
         ]
     )
@@ -128,6 +129,26 @@ class ThermoPrinterBlankButton(ThermoPrinterBaseButton):
     async def async_press(self) -> None:
         """Print a raster containing no set dots."""
         await self._runtime.async_print_blank_page()
+
+
+class ThermoPrinterBlankDensityButton(ThermoPrinterBaseButton):
+    """Print a blank page with the optional 0x5A0C07 density command."""
+
+    _attr_name = "Print blank density test"
+    _attr_icon = "mdi:contrast-box"
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: ThermoPrinterRuntime,
+    ) -> None:
+        """Initialize the blank-density test button."""
+        super().__init__(entry, runtime)
+        self._attr_unique_id = f"{entry.entry_id}_print_blank_density_test"
+
+    async def async_press(self) -> None:
+        """Print a blank raster after sending 0x5A0C07."""
+        await self._runtime.async_print_blank_density_test()
 
 
 class ThermoPrinterConnectButton(ThermoPrinterBaseButton):

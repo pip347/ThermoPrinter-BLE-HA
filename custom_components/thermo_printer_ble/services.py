@@ -65,6 +65,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         runtime = _get_runtime(hass, call)
         await runtime.async_print_blank_page()
 
+    async def async_print_blank_density_test(call: ServiceCall) -> None:
+        """Print a blank page with the optional 0x5A0C07 density command."""
+        runtime = _get_runtime(hass, call)
+        await runtime.async_print_blank_density_test()
+
     async def async_print_capture_replay(call: ServiceCall) -> None:
         """Replay the bundled captured print job."""
         runtime = _get_runtime(hass, call)
@@ -92,6 +97,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN,
         "print_blank_page",
         async_print_blank_page,
+        schema=ENTRY_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "print_blank_density_test",
+        async_print_blank_density_test,
         schema=ENTRY_SCHEMA,
     )
     hass.services.async_register(

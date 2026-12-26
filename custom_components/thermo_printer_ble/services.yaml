@@ -49,6 +49,17 @@ print_blank_page:
       selector:
         text:
 
+print_blank_density_test:
+  name: Print blank density test
+  description: Print a blank page with the optional 5A0C07 density command.
+  fields:
+    entry_id:
+      name: Config entry
+      description: The Thermo Printer config entry.
+      required: true
+      selector:
+        text:
+
 replay_capture:
   name: Replay captured job
   description: Replay the bundled BTSnoop HCI captured print job.
