@@ -96,6 +96,15 @@ class ThermoPrinterRuntime:
         status = bytes(data).hex().upper()
         if status.startswith("5A07"):
             self._pause_requested = True
+            _LOGGER.warning(
+                "Thermo Printer requested backpressure pause: %s",
+                status,
+            )
+        elif status.startswith("5A06"):
+            _LOGGER.warning(
+                "Thermo Printer reported raster completion: %s",
+                status,
+            )
         self._notification_text = status
         self._notification_event.set()
         self.hass.loop.call_soon_threadsafe(self._publish_status, status)
@@ -309,6 +318,12 @@ class ThermoPrinterRuntime:
                         await asyncio.sleep(max(0.0, next_write - loop.time()))
 
                 completion_received = await self._wait_for_notification("5A06", 30.0)
+                if not completion_received:
+                    _LOGGER.warning(
+                        "Thermo Printer did not report 5A06 completion; "
+                        "printed line frames=%d",
+                        len(line_frames),
+                    )
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
                     end_frame,
