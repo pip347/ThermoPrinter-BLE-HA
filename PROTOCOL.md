@@ -514,10 +514,10 @@ For future debugging:
 
 ## Text rendering
 
-Text is rendered in 384 dots with two bundled upstream Thermal Sans Mono 1-bit bitmap fonts:
+Text is rendered in 384 dots with two bundled ThermoSlab 1-bit bitmap fonts:
 
-- `title`: 12×24-dot matrix, 12-dot advance
-- `body`: 9×17-dot matrix, 9-dot advance
+- `title`: ThermoSlab Bold 12×24-dot matrix, 12-dot advance
+- `body`: ThermoSlab Regular 10×20-dot matrix, 10-dot advance
 
 Behavior:
 

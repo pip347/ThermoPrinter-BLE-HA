@@ -103,8 +103,8 @@ data:
 
 Available section sizes:
 
-- `title`: upstream Thermal Sans Mono 12x24-dot bitmap
-- `body`: upstream Thermal Sans Mono 9x17-dot bitmap
+- `title`: ThermoSlab Bold 12x24-dot bitmap
+- `body`: ThermoSlab Regular 10x20-dot bitmap
 
 The renderer supports uppercase and lowercase Czech characters, printable ASCII, and common
 typographic/special characters. Unsupported Unicode characters are printed as `?`.

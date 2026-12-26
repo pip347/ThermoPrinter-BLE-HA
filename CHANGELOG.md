@@ -3,9 +3,8 @@
 ## Unreleased
 
 - Added config-entry selectors to Thermo Printer action fields for easier automation setup.
-- Reduced the text hierarchy to Title and Body.
-- Replaced generated/alternate glyph sets with upstream Thermal Sans Mono v0.2 BDF
-  fonts and bundled the 12x24 and 9x17 source matrices.
+- Replaced generated/alternate glyph sets with the supplied ThermoSlab BDF fonts.
+- Added native Title and Body fonts: ThermoSlab Bold 12x24 and ThermoSlab Regular 10x20.
 - Added uppercase/lowercase Czech and printable special-character support.
 - Extended `thermo_printer_ble.print_text` with optional structured `sections`.
 - Increased the native Text-to-print entity limit to 4096 characters.

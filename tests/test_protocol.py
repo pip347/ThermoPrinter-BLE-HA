@@ -117,7 +117,7 @@ class ProtocolFrameTests(unittest.TestCase):
         )
         self.assertEqual(
             (body_width, body_height, body_advance, body_line),
-            (9, 17, 9, 19),
+            (10, 20, 10, 22),
         )
         self.assertEqual(set(title_glyphs), set(body_glyphs))
         self.assertEqual(
@@ -126,7 +126,7 @@ class ProtocolFrameTests(unittest.TestCase):
                 "body": protocol.FONT_WEIGHTS["body"],
             },
             {
-                "title": "regular",
+                "title": "bold",
                 "body": "regular",
             },
         )
@@ -180,6 +180,20 @@ class ProtocolFrameTests(unittest.TestCase):
                 self.assertTrue(all(any(glyph) for glyph in rendered.values()))
                 self.assertEqual(len(set(rendered.values())), len(characters))
 
+    def test_lowercase_descenders_reach_bottom_rows(self) -> None:
+        characters = "pgqjy"
+        for size_name, (width, height, _advance, _line_height, glyphs) in (
+            protocol.FONT_SPECS.items()
+        ):
+            row_stride = (width + 7) // 8
+            with self.subTest(size=size_name):
+                for char in characters:
+                    glyph = glyphs[char]
+                    bottom_band = glyph[
+                        (height - 5) * row_stride : height * row_stride
+                    ]
+                    self.assertTrue(any(bottom_band), char)
+
     def test_supported_czech_and_special_characters_exist_at_all_sizes(self) -> None:
         czech = "ÁČĎÉĚÍŇÓŘŠŤÚŮÝŽáčďéěíňóřšťúůýž"
         special = " .,!?:;@#$/\\€°–—…“”‘’"
@@ -205,7 +219,7 @@ class ProtocolFrameTests(unittest.TestCase):
             [{"text": "A" * 33, "size": "title"}]
         )
         body = protocol.build_layout_rows(
-            [{"text": "A" * 43, "size": "body"}]
+            [{"text": "A" * 39, "size": "body"}]
         )
         self.assertGreater(len(title), 56)
         self.assertGreater(len(body), 50)
