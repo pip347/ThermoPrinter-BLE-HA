@@ -111,6 +111,10 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(len(start), 12)
         self.assertEqual(len(end), 12)
 
+    def test_ble_line_pacing_has_safety_margin(self) -> None:
+        const = sys.modules["custom_components.thermo_printer_ble.const"]
+        self.assertGreaterEqual(const.LINE_INTERVAL_SECONDS, 0.020)
+
     def test_line_frame_holds_two_dot_rows(self) -> None:
         start, lines, end = protocol.build_job(
             [b"\x01" * 48, b"\x03" * 48, b"\x01" * 48]
