@@ -23,6 +23,7 @@ from .const import (
     DENSITY_TEST_FRAME,
     LINE_INTERVAL_SECONDS,
     LINE_PAUSE_SECONDS,
+    LINE_ACK_SECONDS,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
@@ -278,11 +279,21 @@ class ThermoPrinterRuntime:
                         await asyncio.sleep(LINE_PAUSE_SECONDS)
                         next_write = loop.time()
 
+                    self._notification_text = ""
+                    self._notification_event.clear()
                     await client.write_gatt_char(
                         CHAR_WRITE_UUID,
                         line_frame,
                         response=False,
                     )
+                    await self._wait_for_notification("5A02", LINE_ACK_SECONDS)
+                    if self._take_pause_request():
+                        _LOGGER.debug(
+                            "Printer requested a post-write pause at line %d",
+                            index,
+                        )
+                        await asyncio.sleep(LINE_PAUSE_SECONDS)
+                        next_write = loop.time()
 
                     if line_delays is not None:
                         if index + 1 < len(line_delays):

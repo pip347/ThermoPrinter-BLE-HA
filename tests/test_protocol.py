@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import sys
 import types
@@ -111,9 +112,10 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(len(start), 12)
         self.assertEqual(len(end), 12)
 
-    def test_ble_line_pacing_has_safety_margin(self) -> None:
+    def test_ble_line_pacing_has_ack_and_safety_margin(self) -> None:
         const = sys.modules["custom_components.thermo_printer_ble.const"]
-        self.assertGreaterEqual(const.LINE_INTERVAL_SECONDS, 0.020)
+        self.assertGreaterEqual(const.LINE_INTERVAL_SECONDS, 0.050)
+        self.assertGreaterEqual(const.LINE_ACK_SECONDS, 0.250)
 
     def test_line_frame_holds_two_dot_rows(self) -> None:
         start, lines, end = protocol.build_job(
@@ -342,6 +344,28 @@ class CoordinatorBackpressureTests(unittest.TestCase):
 
         self.assertTrue(runtime._take_pause_request())
         self.assertFalse(runtime._take_pause_request())
+
+    def test_wait_for_line_ack_accepts_status_notification(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+        )
+        runtime._notification_text = ""
+        runtime._notification_event.clear()
+
+        async def run_check() -> bool:
+            runtime._notification_handler(None, bytearray.fromhex("5A02"))
+            return await runtime._wait_for_notification("5A02", 0.250)
+
+        self.assertTrue(asyncio.run(run_check()))
 
 
 if __name__ == "__main__":

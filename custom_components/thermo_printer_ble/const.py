@@ -18,7 +18,8 @@ RASTER_ROW_BYTES = PRINT_WIDTH_DOTS // 8
 # A line frame is 0x55, a 2-byte line number, two dot rows, and 0x00.
 LINE_DATA_BYTES = 2 * RASTER_ROW_BYTES
 LINE_FRAME_BYTES = LINE_DATA_BYTES + 4
-# Keep a small BLE write margin under slower adapters and BT stacks.
-LINE_INTERVAL_SECONDS = 0.020
+# Keep a conservative BLE write margin under slower adapters and BT stacks.
+LINE_INTERVAL_SECONDS = 0.050
 LINE_PAUSE_SECONDS = 0.590
+LINE_ACK_SECONDS = 0.250
 DENSITY_TEST_FRAME = bytes.fromhex("5A0C07")
