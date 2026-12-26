@@ -15,8 +15,9 @@ CHAR_NOTIFY_UUID = "0000ffe2-0000-1000-8000-00805f9b34fb"
 PRINT_WIDTH_DOTS = 384
 PRINT_HEIGHT_ROWS = 140
 RASTER_ROW_BYTES = PRINT_WIDTH_DOTS // 8
-# Each line frame also carries the first bytes of the following row.
-LINE_OVERLAP_BYTES = 6
+# A line frame is 0x55, a 2-byte line number, two dot rows, and 0x00.
+LINE_DATA_BYTES = 2 * RASTER_ROW_BYTES
+LINE_FRAME_BYTES = LINE_DATA_BYTES + 4
 # The official app averages about 11 ms per line.
 LINE_INTERVAL_SECONDS = 0.010
 DENSITY_TEST_FRAME = bytes.fromhex("5A0C07")

@@ -6,7 +6,8 @@ import struct
 from pathlib import Path
 
 from .const import (
-    LINE_OVERLAP_BYTES,
+    LINE_DATA_BYTES,
+    LINE_FRAME_BYTES,
     PRINT_HEIGHT_ROWS,
     PRINT_WIDTH_DOTS,
     RASTER_ROW_BYTES,
@@ -22,7 +23,7 @@ def build_start_frame(
     line_count: int,
     marker: int = 0xFF,
 ) -> bytes:
-    """Build a 12-byte printer start frame for an exact raster height."""
+    """Build a 12-byte printer start frame for a number of line frames."""
     if not 0 < line_count <= 0xFFFF:
         raise ValueError("Line count must be between 1 and 65535")
     if not 0 <= marker <= 0xFF:
@@ -48,37 +49,31 @@ def build_end_frame(line_count: int) -> bytes:
     )
 
 
-def build_line_frame(
-    line_number: int,
-    row: bytes,
-    next_row: bytes = bytes(RASTER_ROW_BYTES),
-) -> bytes:
-    """Build one 57-byte line: a 48-byte row plus the start of the next row."""
+def build_line_frame(line_number: int, data: bytes) -> bytes:
+    """Build one 100-byte line frame holding two 48-byte dot rows."""
     if not 0 <= line_number <= 0xFFFF:
         raise ValueError("Line number is outside the raster range")
-    if len(row) != RASTER_ROW_BYTES or len(next_row) != RASTER_ROW_BYTES:
-        raise ValueError("Raster rows must contain 48 bytes")
-    return (
-        b"\x55"
-        + line_number.to_bytes(2, "big")
-        + row
-        + next_row[:LINE_OVERLAP_BYTES]
-    )
+    if len(data) != LINE_DATA_BYTES:
+        raise ValueError("Line data must contain 96 bytes")
+    return b"\x55" + line_number.to_bytes(2, "big") + data + b"\x00"
 
 
 def build_job(rows: list[bytes]) -> tuple[bytes, list[bytes], bytes]:
-    """Build the start frame, line frames, and end frame for a raster."""
+    """Build the start, line, and end frames for a list of 48-byte dot rows."""
+    if any(len(row) != RASTER_ROW_BYTES for row in rows):
+        raise ValueError("Raster rows must contain 48 bytes")
+    if len(rows) % 2:
+        rows = rows + [bytes(RASTER_ROW_BYTES)]
     max_row_dots = max(
         (int.from_bytes(row, "big").bit_count() for row in rows),
         default=0,
     )
-    start = build_start_frame(len(rows), min(max_row_dots, 0xFF))
-    following = rows[1:] + [bytes(RASTER_ROW_BYTES)]
     lines = [
-        build_line_frame(index, row, next_row)
-        for index, (row, next_row) in enumerate(zip(rows, following))
+        build_line_frame(index, rows[2 * index] + rows[2 * index + 1])
+        for index in range(len(rows) // 2)
     ]
-    return start, lines, build_end_frame(len(rows))
+    start = build_start_frame(len(lines), min(max_row_dots, 0xFF))
+    return start, lines, build_end_frame(len(lines))
 
 
 def extract_capture_job(
@@ -105,6 +100,8 @@ def extract_capture_job(
 
     host_writes: list[bytes] = []
     host_events: list[tuple[int, bytes]] = []
+    # Line writes span several HCI ACL fragments, keyed by connection handle.
+    pending: dict[int, tuple[int, bytearray]] = {}
     offset = 16
     while offset + 24 <= len(data):
         included_length = struct.unpack(">I", data[offset + 4 : offset + 8])[0]
@@ -114,23 +111,32 @@ def extract_capture_job(
         packet = data[offset : offset + included_length]
         offset += included_length
 
-        if len(packet) < 11 or packet[0] != 2:
+        if flags & 1 or len(packet) < 5 or packet[0] != 2:
             continue
 
-        acl_payload = packet[5:]
-        if len(acl_payload) < 8:
-            continue
-        cid = struct.unpack("<H", acl_payload[2:4])[0]
-        att = acl_payload[4:]
+        handle_flags = struct.unpack("<H", packet[1:3])[0]
+        connection = handle_flags & 0x0FFF
+        if (handle_flags >> 12) & 0x3 == 1:
+            if connection not in pending:
+                continue
+            pending[connection][1].extend(packet[5:])
+        else:
+            pending[connection] = (timestamp_us, bytearray(packet[5:]))
 
+        started_us, pdu = pending[connection]
+        if len(pdu) < 4 or len(pdu) < 4 + int.from_bytes(pdu[:2], "little"):
+            continue
+        del pending[connection]
+
+        cid = int.from_bytes(pdu[2:4], "little")
+        att = bytes(pdu[4:])
         if cid != 4 or len(att) < 3 or att[0] != 0x52:
             continue
 
-        handle = struct.unpack("<H", att[1:3])[0]
-        if handle == 0x0009 and not (flags & 1):
+        if int.from_bytes(att[1:3], "little") == 0x0009:
             value = att[3:]
             host_writes.append(value)
-            host_events.append((timestamp_us, value))
+            host_events.append((started_us, value))
 
     start_indices = [
         index
@@ -195,16 +201,13 @@ def extract_capture_job(
     end = host_writes[end_index]
 
     job_events = host_events[start_index + 1 : end_index]
-    line_packets = [
-        value
-        for _timestamp, value in job_events
-        if len(value) == 57 and value.startswith(b"\x55")
-    ]
-    line_times = [
-        timestamp
+    line_events = [
+        (timestamp, value)
         for timestamp, value in job_events
-        if len(value) == 57 and value.startswith(b"\x55")
+        if len(value) == LINE_FRAME_BYTES and value.startswith(b"\x55")
     ]
+    line_packets = [value for _timestamp, value in line_events]
+    line_times = [timestamp for timestamp, _value in line_events]
 
     line_delays = [0.0]
     for previous, current in zip(line_times, line_times[1:]):
@@ -281,12 +284,11 @@ GLYPHS: dict[str, tuple[int, int, int, int, int]] = {
 
 def build_text_rows(text: str) -> list[bytes]:
     """Render uppercase ASCII text into a raster sized to fit the text."""
-    # A row prints two dots tall, so the horizontal scale is doubled.
-    scale_x, scale_y, margin = 4, 2, 16
+    scale, margin = 4, 16
     lines: list[str] = []
     current = ""
-    char_width = scale_x * 6
-    line_height = scale_y * 8
+    char_width = scale * 6
+    line_height = scale * 8
 
     def push_current() -> None:
         nonlocal current
@@ -309,11 +311,11 @@ def build_text_rows(text: str) -> list[bytes]:
     if not lines:
         lines = [""]
 
-    height = 2 * margin + len(lines) * line_height - scale_y
+    height = 2 * margin + len(lines) * line_height - scale
     rows = [bytearray(RASTER_ROW_BYTES) for _ in range(height)]
 
     for line_index, line in enumerate(lines):
-        line_width = len(line) * char_width - scale_x
+        line_width = len(line) * char_width - scale
         x = (PRINT_WIDTH_DOTS - line_width) // 2
         y_base = margin + line_index * line_height
         for char in line:
@@ -321,10 +323,10 @@ def build_text_rows(text: str) -> list[bytes]:
             for gy in range(7):
                 for gx in range(5):
                     if glyph[gx] & (1 << gy):
-                        for dy in range(scale_y):
-                            dot_y = y_base + gy * scale_y + dy
-                            for dx in range(scale_x):
-                                dot_x = x + gx * scale_x + dx
+                        for dy in range(scale):
+                            dot_y = y_base + gy * scale + dy
+                            for dx in range(scale):
+                                dot_x = x + gx * scale + dx
                                 if 0 <= dot_x < PRINT_WIDTH_DOTS:
                                     rows[dot_y][dot_x // 8] |= 1 << (7 - dot_x % 8)
             x += char_width

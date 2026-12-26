@@ -61,8 +61,8 @@ Verified behavior:
 
 - Write-without-response is required.
 - Write-with-response is unsupported by the tested printer.
-- Individual frames are normally 12 or 57 bytes.
-- One print line is 57 bytes.
+- Individual frames are 3, 12, or 100 bytes.
+- One line frame is 100 bytes.
 
 Sending a write-with-response request can fail with a GATT write-not-permitted error. The
 integration always uses:
@@ -112,7 +112,7 @@ Captured and live observations have shown differing negotiated MTU behavior:
 
 - Android capture: ATT MTU exchange ending at MTU 128.
 - Windows/Bleak: negotiated MTU/PDU 512.
-- Individual line frames are 57 bytes, so MTU alone should not prevent a line frame.
+- Individual line frames are 100 bytes, so the negotiated MTU must be at least 103.
 
 MTU remains relevant to adapter and OS transport behavior. Debugging should record:
 
@@ -125,7 +125,7 @@ write characteristic properties
 notification characteristic properties
 ```
 
-Do not silently change a 57-byte line frame to chunks unless physical-device experiments and
+Do not silently change a 100-byte line frame to chunks unless physical-device experiments and
 packet capture prove that chunking is required.
 
 ## Print state machine
@@ -267,14 +267,14 @@ Properties:
 - Length: 12 bytes
 - Prefix: `5A04`
 - Mode byte: `00`
-- Bytes `008C` encode the 140-row raster height.
-- Byte 6 (`FF` here) is the largest number of black dots in any row, capped at 255. It matched
-  three of four captured jobs exactly (`FF`, `6D`, `A0`); the fourth sent `8E` for a maximum of
-  `83`, so the exact rule is inferred.
+- Bytes `008C` are the number of line frames (140 frames, 280 dot rows).
+- Byte 6 (`FF` here) is the largest number of black dots in any 48-byte dot row, capped at 255.
+  It matches all four captured jobs (`FF`, `6D`, `8E`, `A0`).
 - Wait for raster stream delivery after the start frame.
 
-The implementation builds the row count into the start and end frames. Captured 292/184/212-row
-jobs use counts `0124`, `00B8`, and `00D4`. Replay sends the captured frames unchanged.
+The implementation builds the line-frame count into the start and end frames. Captured
+292/184/212-frame jobs use counts `0124`, `00B8`, and `00D4`. Replay sends the captured frames
+unchanged.
 
 The printer has also echoed start/end frames through FFE2:
 
@@ -294,52 +294,57 @@ does not send these commands.
 
 ## Raster line frame
 
-A raster line is exactly 57 bytes:
+A line frame is exactly 100 bytes and holds two dot rows:
 
 ```text
-55 | 2-byte line number | 48-byte row | first 6 bytes of the next row
+55 | 2-byte line number | 48-byte dot row | 48-byte dot row | 00
 ```
 
-There is no terminator or checksum byte. The last row is followed by six `00` bytes. In the
-capture, the 6-byte overlap matches the next row in every frame of the 292-row and 184-row jobs,
-and in most frames of the other two.
-
-The line-number field is 2 bytes, most significant byte first:
+The line-number field is 2 bytes, most significant byte first, and counts frames:
 
 ```text
-line 0:   0000
-line 20:  0014
-line 139: 008B
+frame 0:   0000
+frame 20:  0014
+frame 139: 008B
 ```
 
 Requirements:
 
 ```text
-line number: 0 through (raster height - 1)
-row: exactly 48 bytes (384 dots)
-total line frame: exactly 57 bytes
-lines: exactly the start-frame raster height
+line number: 0 through (frame count - 1)
+dot row: exactly 48 bytes (384 dots)
+total line frame: exactly 100 bytes
+frames: exactly the start-frame count
 ```
+
+A raster with an odd number of dot rows is padded with one blank row.
+
+### Earlier 57-byte error
+
+Earlier versions used 57-byte frames. That was a parsing error: the Android HCI log splits each
+100-byte write into two ACL fragments, and only the first was read. The printer then received
+just 6 bytes of every second dot row and printed leftover buffer contents from dot 48 onward.
+This is the noise seen on blank, text, and diagnostic pages. Any BTSnoop parser must reassemble
+ACL continuation packets (packet boundary flag `01`).
 
 ## Raster semantics
 
 The synthetic tests established:
 
-- A row is 48 bytes, or 384 dots.
-- A row prints about two dots tall, based on printed proportions.
+- A dot row is 48 bytes, or 384 dots.
 - Byte `0xFF` is a printed/solid region.
 - Byte `0x00` is blank.
 - Payload bytes are interpreted left-to-right.
 - Within a byte, `0x01` is right, and `0x80` is left.
 - This is consistent with MSB-first dot interpretation.
-- Line numbers progress top-to-bottom.
+- Dot rows progress top-to-bottom.
 
-For a dot index `x`, payload encoding uses:
+For a dot index `x`, row encoding uses:
 
 ```text
 byte_index = x // 8
 bit_index = 7 - (x % 8)
-payload[byte_index] |= 1 << bit_index
+row[byte_index] |= 1 << bit_index
 ```
 
 This convention is encoded by `build_text_rows()` and synthetic raster helpers.
@@ -348,19 +353,16 @@ This convention is encoded by `build_text_rows()` and synthetic raster helpers.
 
 The integration supports two timing modes:
 
-1. Synthetic/text jobs: one line every 10 ms. The app averaged 11-14 ms per line, in bursts.
+1. Synthetic/text jobs: one line frame every 10 ms. The app averaged 11-14 ms, in bursts.
 2. Captured replay: extracted capture intervals.
-
-Synthetic jobs previously used 50 ms and printed heavy noise, even for blank pages whose frames
-were byte-identical to the app's blank rows. Slow delivery is the suspected cause; this is a
-hypothesis until confirmed on paper.
 
 The captured BTSnoop parser:
 
+- Reassembles fragmented HCI ACL packets.
 - Reads host ATT opcode `0x52` writes.
 - Filters writes by the captured write ATT handle.
 - Starts after the captured INIT command.
-- Extracts the 140 57-byte `0x55` frames.
+- Extracts the 100-byte `0x55` frames.
 - Computes relative host-write intervals.
 - Replays the first frame interval list as `line_delays`.
 
@@ -412,7 +414,7 @@ Properties:
 The integration waits for `5A06` after the raster stream, then sends END whether completion
 arrived or timed out.
 
-Do not mark a print successful merely because every 57-byte line write was accepted. Physical
+Do not mark a print successful merely because every 100-byte line write was accepted. Physical
 paper movement or a matching `5A06` notification is stronger evidence.
 
 ## End frame
@@ -509,7 +511,7 @@ For future debugging:
 
 ## Text rendering
 
-Text is rendered in 384 dots with uppercase 5×7 glyphs, scaled 4× horizontally and 2× vertically.
+Text is rendered in 384 dots with uppercase 5×7 glyphs scaled 4×.
 
 Behavior:
 
@@ -563,11 +565,8 @@ The sparse pattern therefore did not isolate the problem to the original capture
 adding denoising; speckles on the blank page would point to thermal, BLE transport, or printer
 behavior rather than the source bitmap bytes.
 
-Blank-page physical result: speckles remain with every 53-byte payload set to `0x00`. This
-confirms that source bitmap bytes alone do not explain the speckling. Captured replay bytes,
-text generation, and diagnostic payload content have therefore not been changed to mask a
-printer/transport symptom. The next useful test must vary line pacing or printer density/thermal
-behavior, with one variable at a time.
+Blank-page physical result: speckles remain with every payload byte set to `0x00`. The cause
+was later found to be truncated 57-byte line frames; see "Earlier 57-byte error".
 
 ## Capturing a new printer job
 

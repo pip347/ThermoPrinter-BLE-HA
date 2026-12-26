@@ -64,32 +64,42 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(len(start), 12)
         self.assertEqual(len(end), 12)
 
-    def test_dynamic_line_number_is_supported(self) -> None:
-        frame = protocol.build_line_frame(291, b"\x00" * 48)
-        self.assertEqual(len(frame), 57)
-        self.assertEqual(int.from_bytes(frame[1:3], "big"), 291)
-
-    def test_line_frames_carry_start_of_next_row(self) -> None:
-        start, lines, _end = protocol.build_job([b"\x01" * 48, b"\x03" * 48])
+    def test_line_frame_holds_two_dot_rows(self) -> None:
+        start, lines, end = protocol.build_job(
+            [b"\x01" * 48, b"\x03" * 48, b"\x01" * 48]
+        )
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(start[2:4] + end[2:4], b"\x00\x02\x00\x02")
         self.assertEqual(start[6], 96)
-        self.assertEqual(lines[0][3:], b"\x01" * 48 + b"\x03" * 6)
-        self.assertEqual(lines[1][3:], b"\x03" * 48 + b"\x00" * 6)
+        self.assertEqual(
+            lines[0], b"\x55\x00\x00" + b"\x01" * 48 + b"\x03" * 48 + b"\x00"
+        )
+        self.assertEqual(
+            lines[1], b"\x55\x00\x01" + b"\x01" * 48 + b"\x00" * 49
+        )
 
-    def test_rebuilt_job_matches_app_capture_when_present(self) -> None:
-        capture = REPOSITORY_ROOT / "captures" / "btsnoop_hci.log"
-        if not capture.is_file():
-            self.skipTest("The local multi-job BTSnoop capture is not present")
+    def test_rebuilt_job_matches_app_capture(self) -> None:
+        captures = [(COMPONENT_ROOT / "captures" / "btsnoop_hci.log", 0)]
+        local = REPOSITORY_ROOT / "captures" / "btsnoop_hci.log"
+        if local.is_file():
+            captures += [(local, job_index) for job_index in range(4)]
 
-        extracted = protocol.extract_capture_job(capture, 1)
-        start, packets, end = extracted[3], extracted[4], extracted[5]
-        rows = [packet[3:51] for packet in packets]
-        self.assertEqual(protocol.build_job(rows), (start, packets, end))
+        for capture, job_index in captures:
+            with self.subTest(capture=capture, job_index=job_index):
+                extracted = protocol.extract_capture_job(capture, job_index)
+                start, frames, end = extracted[3], extracted[4], extracted[5]
+                rows = [
+                    frame[offset : offset + 48]
+                    for frame in frames
+                    for offset in (3, 51)
+                ]
+                self.assertEqual(protocol.build_job(rows), (start, frames, end))
 
     def test_text_raster_is_sized_to_its_content(self) -> None:
         one_line = protocol.build_text_rows("HELLO")
         two_lines = protocol.build_text_rows("HELLO\nWORLD")
-        self.assertEqual(len(one_line), 46)
-        self.assertEqual(len(two_lines), 62)
+        self.assertEqual(len(one_line), 60)
+        self.assertEqual(len(two_lines), 92)
         self.assertTrue(all(len(row) == 48 for row in two_lines))
         self.assertTrue(any(any(row) for row in one_line))
 

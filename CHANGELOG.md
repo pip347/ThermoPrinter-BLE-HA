@@ -2,14 +2,14 @@
 
 ## Unreleased
 
-- Fixed line frames to match the app: a 48-byte row (384 dots) followed by the first 6 bytes of
-  the next row, with no trailing `00`. Replay now sends the captured frames unmodified.
-- Changed line pacing from 50 ms to 10 ms, close to the app's average. The slow pacing is the
-  suspected cause of the print noise; this still needs physical confirmation.
-- Fixed long text printouts: the raster is now sized to the text instead of always 292 rows.
-  Glyphs are scaled 4x horizontally and 2x vertically because a row prints two dots tall.
+- Fixed print noise: line frames are 100 bytes (two 48-byte dot rows plus `00`), not 57. The
+  capture parser now reassembles fragmented Bluetooth packets, which also fixes capture replay.
+- Changed line pacing from 50 ms to 10 ms, close to the app's average.
+- Fixed long text printouts: the raster is now sized to the text instead of always 292 frames.
+  Glyphs are scaled 4x.
 - Text printing no longer sends `5A0C` density commands, so it keeps the printer's setting.
-- The start-frame byte 6 is now the largest dot count of any row (capped at 255) instead of `FF`.
+- The start-frame byte 6 is now the largest dot count of any dot row (capped at 255) instead of
+  `FF`.
 - Updated capture extraction to isolate complete jobs.
 - Added a native Text-to-print entity and Print text button; restored text is preserved across reloads.
 - Added native Connect and Disconnect buttons.
