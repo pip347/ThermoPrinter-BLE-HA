@@ -1,6 +1,6 @@
 print_text:
   name: Print text
-  description: Render ASCII text and print it on the Thermo Printer.
+  description: Render plain text or a title/subtitle/body layout and print it on the Thermo Printer.
   fields:
     entry_id:
       name: Config entry
@@ -10,11 +10,15 @@ print_text:
         text:
     text:
       name: Text
-      description: Text to print.
-      required: true
+      description: Plain text for the title-size compatibility mode.
+      required: false
       selector:
         text:
           multiline: true
+    sections:
+      name: Layout sections
+      description: Optional list of text sections with size title, subtitle, or body.
+      required: false
 
 print_test_page:
   name: Print test page

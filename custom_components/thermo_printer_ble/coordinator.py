@@ -31,6 +31,7 @@ from .protocol import (
     build_diagnostic_rows,
     build_blank_rows,
     build_job,
+    build_layout_rows,
     build_text_rows,
     extract_capture_job,
 )
@@ -294,9 +295,16 @@ class ThermoPrinterRuntime:
                     await client.stop_notify(CHAR_NOTIFY_UUID)
                     self._notify_started = False
 
-    async def async_print_text(self, text: str) -> None:
-        """Render text and print it."""
-        await self.async_print_rows(build_text_rows(text))
+    async def async_print_text(
+        self,
+        text: str | None = None,
+        sections: list[dict[str, str]] | None = None,
+    ) -> None:
+        """Render plain text or a structured layout and print it."""
+        if sections is not None:
+            await self.async_print_rows(build_layout_rows(sections))
+        else:
+            await self.async_print_rows(build_text_rows(text or ""))
 
     async def async_print_stored_text(self) -> None:
         """Render and print the text currently set in Home Assistant."""

@@ -13,12 +13,34 @@ from .coordinator import ThermoPrinterRuntime
 
 ATTR_ENTRY_ID = "entry_id"
 ATTR_TEXT = "text"
+ATTR_SECTIONS = "sections"
+ATTR_SIZE = "size"
 
-ENTRY_TEXT_SCHEMA = vol.Schema(
+TEXT_SECTION_SCHEMA = vol.Schema(
     {
-        vol.Required(ATTR_ENTRY_ID): cv.string,
         vol.Required(ATTR_TEXT): cv.string,
+        vol.Optional(ATTR_SIZE, default="body"): vol.In(
+            ("title", "subtitle", "body")
+        ),
     }
+)
+
+
+def _validate_print_text(value: dict[str, object]) -> dict[str, object]:
+    if ATTR_TEXT not in value and ATTR_SECTIONS not in value:
+        raise vol.Invalid("Provide text or sections")
+    return value
+
+
+ENTRY_TEXT_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_ENTRY_ID): cv.string,
+            vol.Optional(ATTR_TEXT): cv.string,
+            vol.Optional(ATTR_SECTIONS): [TEXT_SECTION_SCHEMA],
+        }
+    ),
+    _validate_print_text,
 )
 
 ENTRY_SCHEMA = vol.Schema(
@@ -48,7 +70,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def async_print_text(call: ServiceCall) -> None:
         """Render and print text."""
         runtime = _get_runtime(hass, call)
-        await runtime.async_print_text(call.data[ATTR_TEXT])
+        await runtime.async_print_text(
+            text=call.data.get(ATTR_TEXT),
+            sections=call.data.get(ATTR_SECTIONS),
+        )
 
     async def async_print_test_page(call: ServiceCall) -> None:
         """Print a layout test page."""

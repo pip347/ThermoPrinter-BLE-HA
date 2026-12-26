@@ -10,6 +10,8 @@ This protocol is reverse engineered and was tested specifically on the Tronic Mi
 - Thermo Printer status sensor
 - Text-to-print text entity
 - Print text button
+- Three native bitmap text sizes: title, subtitle, and body
+- Czech characters and printable punctuation/special characters
 - Print test-page button
 - Print diagnostic-page button
 - Print blank-page button
@@ -28,7 +30,8 @@ This protocol is reverse engineered and was tested specifically on the Tronic Mi
 Enter text in the **Text to print** entity, then press **Print text**. The text entity restores
 its previously entered value across integration reloads.
 
-The paper length follows the text. Each line holds up to 16 characters and longer text wraps.
+Plain text uses the title-size native bitmap font. The text entity accepts up to 4096 characters.
+The paper length follows the text and longer text wraps.
 Printing uses the density currently set on the printer.
 
 ## Installation
@@ -78,6 +81,34 @@ data:
   text: "Hello Thermo Printer"
 ```
 
+Print a mixed-size daily page:
+
+```yaml
+action: thermo_printer_ble.print_text
+data:
+  entry_id: "YOUR_CONFIG_ENTRY_ID"
+  sections:
+    - text: "26. prosince 2026"
+      size: "title"
+    - text: "Počasí"
+      size: "subtitle"
+    - text: "Zataženo, ve vyšších polohách může pršet."
+      size: "body"
+    - text: "Zajímavost z Wikipedie"
+      size: "subtitle"
+    - text: "Praha je hlavní město České republiky."
+      size: "body"
+```
+
+Available section sizes:
+
+- `title`: native 16x22-dot glyphs
+- `subtitle`: native 12x16-dot glyphs
+- `body`: native 8x12-dot glyphs
+
+The renderer supports uppercase and lowercase Czech characters, printable ASCII, and common
+typographic/special characters. Unsupported Unicode characters are printed as `?`.
+
 Print the test page:
 
 ```yaml
@@ -123,7 +154,8 @@ data:
 The printer protocol is based on reverse-engineered proprietary BLE frames. It is not an
 official Thermo Printer API and may not work consistently across printer variants or adapters.
 
-The text renderer supports uppercase ASCII text on a 384-dot-wide raster.
+The text renderer uses native 1-bit bitmap fonts on a 384-dot-wide raster. The plain-text
+compatibility path uses the title font.
 
 ## Protocol documentation
 

@@ -514,15 +514,21 @@ For future debugging:
 
 ## Text rendering
 
-Text is rendered in 384 dots with uppercase 5×7 glyphs scaled 4×.
+Text is rendered in 384 dots with three bundled native 1-bit bitmap fonts:
+
+- `title`: 16×22-dot glyphs
+- `subtitle`: 12×16-dot glyphs
+- `body`: 8×12-dot glyphs
 
 Behavior:
 
-- The raster height follows the number of lines, with a 16-row margin above and below.
-- Lines wrap after 16 characters.
+- Plain text uses the title font for backward compatibility.
+- Structured layouts can combine title, subtitle, and body sections.
+- The raster height follows the rendered lines, with a 16-row margin above and below.
+- Lines wrap at each font's native advance width.
+- Uppercase and lowercase ASCII/Czech characters are preserved.
+- Printable ASCII and common Czech/typographic special characters are supported.
 - Unsupported characters become `?`.
-- Lowercase ASCII is converted to uppercase.
-- Non-ASCII characters are replaced by `?`.
 - Newlines create new raster lines.
 - Glyph columns are packed MSB-first.
 

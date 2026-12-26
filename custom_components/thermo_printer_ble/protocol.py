@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import unicodedata
 from pathlib import Path
 
 from .const import (
@@ -12,6 +13,7 @@ from .const import (
     PRINT_WIDTH_DOTS,
     RASTER_ROW_BYTES,
 )
+from .font_bitmaps import FONT_SPECS
 
 
 INIT_FRAME = bytes.fromhex("5A0100000000000000000000")
@@ -235,103 +237,124 @@ def extract_capture_job(
     )
 
 
-GLYPHS: dict[str, tuple[int, int, int, int, int]] = {
-    "A": (0x7E, 0x11, 0x11, 0x11, 0x7E),
-    "B": (0x7F, 0x49, 0x49, 0x49, 0x36),
-    "C": (0x3E, 0x41, 0x41, 0x41, 0x22),
-    "D": (0x7F, 0x41, 0x41, 0x22, 0x1C),
-    "E": (0x7F, 0x49, 0x49, 0x49, 0x41),
-    "F": (0x7F, 0x09, 0x09, 0x09, 0x01),
-    "G": (0x3E, 0x41, 0x51, 0x51, 0x32),
-    "H": (0x7F, 0x08, 0x08, 0x08, 0x7F),
-    "I": (0x00, 0x41, 0x7F, 0x41, 0x00),
-    "J": (0x20, 0x40, 0x41, 0x3F, 0x01),
-    "K": (0x7F, 0x08, 0x14, 0x22, 0x41),
-    "L": (0x7F, 0x40, 0x40, 0x40, 0x40),
-    "M": (0x7F, 0x02, 0x0C, 0x02, 0x7F),
-    "N": (0x7F, 0x04, 0x08, 0x10, 0x7F),
-    "O": (0x3E, 0x41, 0x41, 0x41, 0x3E),
-    "P": (0x7F, 0x09, 0x09, 0x09, 0x06),
-    "Q": (0x3E, 0x41, 0x51, 0x21, 0x5E),
-    "R": (0x7F, 0x09, 0x19, 0x29, 0x46),
-    "S": (0x46, 0x49, 0x49, 0x49, 0x31),
-    "T": (0x01, 0x01, 0x7F, 0x01, 0x01),
-    "U": (0x3F, 0x40, 0x40, 0x40, 0x3F),
-    "V": (0x1F, 0x20, 0x40, 0x20, 0x1F),
-    "W": (0x7F, 0x20, 0x10, 0x20, 0x7F),
-    "X": (0x63, 0x14, 0x08, 0x14, 0x63),
-    "Y": (0x03, 0x04, 0x78, 0x04, 0x03),
-    "Z": (0x61, 0x51, 0x49, 0x45, 0x43),
-    "0": (0x3E, 0x51, 0x49, 0x45, 0x3E),
-    "1": (0x00, 0x42, 0x7F, 0x40, 0x00),
-    "2": (0x42, 0x61, 0x51, 0x49, 0x46),
-    "3": (0x21, 0x41, 0x45, 0x4B, 0x31),
-    "4": (0x18, 0x14, 0x12, 0x7F, 0x10),
-    "5": (0x27, 0x45, 0x45, 0x45, 0x39),
-    "6": (0x3C, 0x4A, 0x49, 0x49, 0x30),
-    "7": (0x01, 0x71, 0x09, 0x05, 0x03),
-    "8": (0x36, 0x49, 0x49, 0x49, 0x36),
-    "9": (0x06, 0x49, 0x49, 0x29, 0x1E),
-    ".": (0x00, 0x00, 0x60, 0x60, 0x00),
-    ",": (0x00, 0x50, 0x30, 0x00, 0x00),
-    "-": (0x08, 0x08, 0x08, 0x08, 0x08),
-    ":": (0x00, 0x36, 0x36, 0x00, 0x00),
-    "?": (0x02, 0x01, 0x51, 0x09, 0x06),
-    "!": (0x00, 0x00, 0x5F, 0x00, 0x00),
-    " ": (0x00, 0x00, 0x00, 0x00, 0x00),
-}
+TEXT_MARGIN_DOTS = 16
+TEXT_SECTION_GAP_DOTS = 4
+TEXT_LAYOUT_SIZES = ("title", "subtitle", "body")
 
 
-def build_text_rows(text: str) -> list[bytes]:
-    """Render uppercase ASCII text into a raster sized to fit the text."""
-    scale, margin = 4, 16
+def _normalize_layout_text(text: str) -> str:
+    """Normalize text and map unsupported characters to the fallback glyph."""
+    normalized = unicodedata.normalize("NFC", text.replace("\r", ""))
+    mapped: list[str] = []
+    for char in normalized:
+        if char == "\u00A0":
+            mapped.append(" ")
+        else:
+            mapped.append(char)
+    return "".join(mapped)
+
+
+def _wrapped_lines(text: str, font_spec: tuple[int, int, int, int, dict[str, bytes]]) -> list[str]:
+    """Wrap text using one font's native advance width."""
+    _glyph_width, _glyph_height, advance, _line_height, glyphs = font_spec
+    text = _normalize_layout_text(text)
     lines: list[str] = []
-    current = ""
-    char_width = scale * 6
-    line_height = scale * 8
+    current: list[str] = []
 
     def push_current() -> None:
-        nonlocal current
-        lines.append(current)
-        current = ""
+        lines.append("".join(current))
+        current.clear()
 
-    for source_line in text.replace("\r", "").split("\n"):
+    for source_line in text.split("\n"):
         if not source_line:
             push_current()
             continue
         for char in source_line:
-            char = char.upper()
-            if char not in GLYPHS:
+            if char == "\u00A0":
+                char = " "
+            if char not in glyphs:
                 char = "?"
-            if len(current) * char_width + char_width > PRINT_WIDTH_DOTS:
+            if current and (len(current) + 1) * advance > PRINT_WIDTH_DOTS:
                 push_current()
-            current += char
+            current.append(char)
         push_current()
 
-    if not lines:
-        lines = [""]
+    return lines or [""]
 
-    height = 2 * margin + len(lines) * line_height - scale
+
+def build_layout_rows(sections: list[dict[str, str]]) -> list[bytes]:
+    """Render title, subtitle, and body sections into a variable-height raster."""
+    if not sections:
+        sections = [{"text": "", "size": "body"}]
+
+    rendered: list[
+        tuple[
+            tuple[int, int, int, int, dict[str, bytes]],
+            list[str],
+        ]
+    ] = []
+    for section in sections:
+        size = section.get("size", "body")
+        if size not in TEXT_LAYOUT_SIZES:
+            raise ValueError(
+                f"Unknown text size {size!r}; expected title, subtitle, or body"
+            )
+        text = section.get("text", "")
+        if not isinstance(text, str):
+            raise TypeError("Text section values must be strings")
+        font_spec = FONT_SPECS[size]
+        rendered.append((font_spec, _wrapped_lines(text, font_spec)))
+
+    height = TEXT_MARGIN_DOTS * 2
+    for index, (font_spec, lines) in enumerate(rendered):
+        _glyph_width, _glyph_height, _advance, line_height, _glyphs = font_spec
+        height += len(lines) * line_height
+        if index + 1 < len(rendered):
+            height += TEXT_SECTION_GAP_DOTS
+
     rows = [bytearray(RASTER_ROW_BYTES) for _ in range(height)]
+    y = TEXT_MARGIN_DOTS
 
-    for line_index, line in enumerate(lines):
-        line_width = len(line) * char_width - scale
-        x = (PRINT_WIDTH_DOTS - line_width) // 2
-        y_base = margin + line_index * line_height
-        for char in line:
-            glyph = GLYPHS.get(char, GLYPHS["?"])
-            for gy in range(7):
-                for gx in range(5):
-                    if glyph[gx] & (1 << gy):
-                        for dy in range(scale):
-                            dot_y = y_base + gy * scale + dy
-                            for dx in range(scale):
-                                dot_x = x + gx * scale + dx
-                                if 0 <= dot_x < PRINT_WIDTH_DOTS:
-                                    rows[dot_y][dot_x // 8] |= 1 << (7 - dot_x % 8)
-            x += char_width
+    for font_spec, lines in rendered:
+        glyph_width, glyph_height, advance, line_height, glyphs = font_spec
+        row_stride = (glyph_width + 7) // 8
+        for line_index, line in enumerate(lines):
+            if line:
+                line_width = len(line) * advance - (advance - glyph_width)
+                x = (PRINT_WIDTH_DOTS - line_width) // 2
+            else:
+                x = 0
+
+            line_y = y + line_index * line_height
+            glyph_y = line_y + (line_height - glyph_height) // 2
+
+            for char_index, char in enumerate(line):
+                glyph = glyphs.get(char, glyphs["?"])
+                glyph_x = x + char_index * advance
+                for glyph_row in range(glyph_height):
+                    dot_y = glyph_y + glyph_row
+                    if not 0 <= dot_y < height:
+                        continue
+                    glyph_offset = glyph_row * row_stride
+                    for dot_x_offset in range(glyph_width):
+                        if glyph_offset + dot_x_offset // 8 >= len(glyph):
+                            break
+                        if glyph[
+                            glyph_offset + dot_x_offset // 8
+                        ] & (1 << (7 - dot_x_offset % 8)):
+                            dot_x = glyph_x + dot_x_offset
+                            if 0 <= dot_x < PRINT_WIDTH_DOTS:
+                                rows[dot_y][dot_x // 8] |= 1 << (
+                                    7 - dot_x % 8
+                                )
+        y += len(lines) * line_height + TEXT_SECTION_GAP_DOTS
 
     return [bytes(row) for row in rows]
+
+
+def build_text_rows(text: str) -> list[bytes]:
+    """Render plain text with the native title bitmap font."""
+    return build_layout_rows([{"text": text, "size": "title"}])
 
 
 def build_layout_test_rows() -> list[bytes]:

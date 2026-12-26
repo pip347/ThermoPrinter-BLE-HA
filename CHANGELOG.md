@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added native title, subtitle, and body bitmap fonts for mixed-size text layouts.
+- Added uppercase/lowercase Czech and printable special-character support.
+- Extended `thermo_printer_ble.print_text` with optional structured `sections`.
+- Increased the native Text-to-print entity limit to 4096 characters.
 - Fixed print noise: line frames are 100 bytes (two 48-byte dot rows plus `00`), not 57. The
   capture parser now reassembles fragmented Bluetooth packets, which also fixes capture replay.
   Verified on the printer with the blank page, longer text, and capture replay.

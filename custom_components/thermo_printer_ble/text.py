@@ -30,7 +30,7 @@ class ThermoPrinterTextEntity(TextEntity, RestoreEntity):
     _attr_has_entity_name = True
     _attr_name = "Text to print"
     _attr_icon = "mdi:form-textbox"
-    _attr_native_max = 255
+    _attr_native_max = 4096
 
     def __init__(
         self,
