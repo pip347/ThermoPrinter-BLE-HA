@@ -327,6 +327,9 @@ just 6 bytes of every second dot row and printed leftover buffer contents from d
 This is the noise seen on blank, text, and diagnostic pages. Any BTSnoop parser must reassemble
 ACL continuation packets (packet boundary flag `01`).
 
+Verified on 2026-12-26 with physical prints: with 100-byte frames, the blank page, text printing
+(including longer text), and capture replay all pass.
+
 ## Raster semantics
 
 The synthetic tests established:

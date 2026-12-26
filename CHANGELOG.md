@@ -4,6 +4,7 @@
 
 - Fixed print noise: line frames are 100 bytes (two 48-byte dot rows plus `00`), not 57. The
   capture parser now reassembles fragmented Bluetooth packets, which also fixes capture replay.
+  Verified on the printer with the blank page, longer text, and capture replay.
 - Changed line pacing from 50 ms to 10 ms, close to the app's average.
 - Fixed long text printouts: the raster is now sized to the text instead of always 292 frames.
   Glyphs are scaled 4x.
