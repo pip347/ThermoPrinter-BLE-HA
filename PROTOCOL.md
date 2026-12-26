@@ -1,0 +1,649 @@
+# Thermo Printer BLE Protocol Notes
+
+This document describes the currently established behavior of the Thermo Printer BLE protocol.
+It is reverse-engineered evidence, not an official protocol specification. A field is decoded
+only where enough live observations or captured data support that interpretation.
+
+The integration should be treated as protocol research code. Preserve raw frame values and
+log notifications while debugging. Do not assume that an unknown `0x5A` prefix has the same
+meaning on every printer model or firmware revision.
+
+## Evidence levels
+
+Use these levels when interpreting findings:
+
+| Level | Meaning |
+|---|---|
+| Verified | Reproduced by live GATT discovery or a physical print test |
+| Captured | Present in the bundled BTSnoop HCI capture |
+| Implemented | Used by the integration, but not independently decoded |
+| Hypothesis | Plausible explanation that has not been confirmed |
+| Unresolved | No reliable conclusion exists yet |
+
+## Device discovery
+
+The device may advertise the local name:
+
+```text
+Thermo Printer
+```
+
+The Home Assistant config flow:
+
+1. Filters Bluetooth discoveries by the local name `Thermo Printer`.
+2. Uses the discovered address as the config-entry unique ID.
+3. Offers manual address entry if no discovery is available.
+
+Do not assume the MAC address remains stable. Before using the integration, verify that the
+address reported by Bluetooth discovery belongs to the intended printer.
+
+## GATT service and characteristics
+
+The established custom GATT layout is:
+
+| Role | UUID | Verified behavior |
+|---|---|---|
+| Service | `0000ffe0-0000-1000-8000-00805f9b34fb` | Service container |
+| Write | `0000ffe1-0000-1000-8000-00805f9b34fb` | Write commands and raster lines |
+| Notify/status | `0000ffe2-0000-1000-8000-00805f9b34fb` | Handshake, status, pause, and completion notifications |
+
+The short 16-bit UUIDs are:
+
+```text
+0xFFE0  service
+0xFFE1  write characteristic
+0xFFE2  notify/status characteristic
+```
+
+### FFE1 write characteristic
+
+Verified behavior:
+
+- Write-without-response is required.
+- Write-with-response is unsupported by the tested printer.
+- Individual frames are normally 12 or 57 bytes.
+- One print line is 57 bytes.
+
+Sending a write-with-response request can fail with a GATT write-not-permitted error. The
+integration always uses:
+
+```python
+await client.write_gatt_char(
+    WRITE_CHARACTERISTIC_UUID,
+    frame,
+    response=False,
+)
+```
+
+### FFE2 notify characteristic
+
+FFE2 is used for:
+
+- Init response
+- Handshake A and B responses
+- Printer start/end acknowledgement
+- Pause/cooling notification
+- Print completion
+- Other status information
+
+Subscribe to FFE2 before sending INIT. Notification subscription can fail or be unavailable
+through some BLE transports. The integration uses bounded waits and fallback timing rather than
+blocking indefinitely.
+
+### CCCD and notifications
+
+Some BLE stacks expose FFE2 but do not expose or enable its notification descriptor correctly.
+After discovering FFE2, use the platform's normal notification registration API and verify that
+notifications are received. The exact descriptor handle is platform-specific and should not be
+hard-coded.
+
+If no FFE2 notifications arrive:
+
+- Confirm FFE2 was subscribed successfully.
+- Record every GATT write result.
+- Verify that FFE1 writes are reaching the expected characteristic.
+- Record the negotiated MTU and BLE backend.
+- Try a direct-RPi Bleak connection before changing protocol timing.
+- Do not infer success from BLE write status alone; a write status only proves transport delivery.
+
+## MTU and write transport
+
+Captured and live observations have shown differing negotiated MTU behavior:
+
+- Android capture: ATT MTU exchange ending at MTU 128.
+- Windows/Bleak: negotiated MTU/PDU 512.
+- Individual line frames are 57 bytes, so MTU alone should not prevent a line frame.
+
+MTU remains relevant to adapter and OS transport behavior. Debugging should record:
+
+```text
+negotiated MTU
+BLE backend
+OS/adapter
+number of active BLE connections
+write characteristic properties
+notification characteristic properties
+```
+
+Do not silently change a 57-byte line frame to chunks unless physical-device experiments and
+packet capture prove that chunking is required.
+
+## Print state machine
+
+The integration follows this logical state sequence:
+
+```text
+DISCONNECTED
+    |
+CONNECT
+    |
+subscribe FFE2
+    |
+send INIT
+    |
+wait for 5A01
+    |
+send 5A0A handshake
+    |
+wait for 5A0A
+    |
+send 5A0B handshake
+    |
+wait for 5A0B
+    |
+send START
+    |
+send 140 raster lines
+    |
+wait for 5A06
+    |
+send END
+```
+
+The normal implementation waits for notifications, but bounded fallbacks are used so a missing
+notification does not leave the integration in a permanent state.
+
+## Init frame
+
+Exact established INIT:
+
+```text
+5A0100000000000000000000
+```
+
+Properties:
+
+- Length: 12 bytes
+- Prefix: `5A01`
+- Wait notification: `5A01`
+- Timeout: 3 seconds
+
+In the current integration, missing INIT confirmation is logged and the sequence continues once.
+
+A captured INIT response was observed with printer identity/status bytes, for example:
+
+```text
+5A010003000000000000000100
+```
+
+The exact meaning of all response fields is not established. Treat it as status data only.
+
+## Handshake A
+
+Exact host frame:
+
+```text
+5A0AFCE4AB390E50BD8E0308
+```
+
+Properties:
+
+- Length: 12 bytes
+- Prefix: `5A0A`
+- Wait notification: `5A0A`
+- Timeout: 3 seconds
+
+Captured response prefix and frame:
+
+```text
+5A0A8F595C3DF4EB020DFED1
+```
+
+The response confirms that this command reached the printer in the captured session, but the
+response fields are not fully decoded.
+
+## Handshake B
+
+Exact host frame:
+
+```text
+5A0B78DC8B7737EF1D9CDD96
+```
+
+Properties:
+
+- Length: 12 bytes
+- Prefix: `5A0B`
+- Wait notification: `5A0B`
+- Timeout: 3 seconds
+
+A captured ready response:
+
+```text
+5A0B01000000000000000000
+```
+
+The `01` in the first response position is associated with the printer being ready, but no more
+specific decoded meaning has been established.
+
+## B-to-START timing
+
+Captured host timestamps measured approximately 42.225 seconds between the 0x5A0B write and the
+START frame.
+
+The integration therefore:
+
+1. Sends 0x5A0B.
+2. Waits up to 3 seconds for `5A0B`.
+3. If no notification arrives, waits 42.225 seconds.
+4. Sends the START frame.
+
+This fallback is captured behavior, not a proven protocol requirement. It is retained to avoid
+starting too early when notifications are unavailable.
+
+Debug recommendation: timestamp each host write and every notification in milliseconds and
+microseconds. Compare measured intervals with the captured 42.225-second value.
+
+## Start frame
+
+Exact start frame:
+
+```text
+5A04008C0000FF0000000000
+```
+
+Properties:
+
+- Length: 12 bytes
+- Prefix: `5A04`
+- Mode byte: `00`
+- Value `008C` is line/print count context.
+- Wait for raster stream delivery after the start frame.
+
+The printer has also echoed start/end frames through FFE2:
+
+```text
+5A04...
+```
+
+Do not treat every FFE2 `5A04` frame as completion. Completion uses `5A06`.
+
+## Raster line frame
+
+A raster line is exactly 57 bytes:
+
+```text
+55 | 2-byte line number | 53-byte payload | 00
+```
+
+Example format:
+
+```text
+550000<53 payload bytes>00
+```
+
+The line-number field is 2 bytes, most significant byte first:
+
+```text
+line 0:   0000
+line 20:  0014
+line 139: 008B
+```
+
+Implementation helper:
+
+```python
+frame = (
+    b"\x55"
+    + line_number.to_bytes(2, "big")
+    + payload
+    + b"\x00"
+)
+```
+
+Requirements:
+
+```text
+line number: 0 through 139
+payload: exactly 53 bytes
+total line frame: exactly 57 bytes
+lines: exactly 140 for a full print
+```
+
+The integration sends no more and no less than one payload per raster line.
+
+## Raster semantics
+
+The synthetic tests established:
+
+- A 53-byte payload produces a 424-dot row in the tested raster layout.
+- Byte `0xFF` is a printed/solid region.
+- Byte `0x00` is blank.
+- Payload bytes are interpreted left-to-right.
+- Within a byte, `0x01` is right, and `0x80` is left.
+- This is consistent with MSB-first dot interpretation.
+- Line numbers progress top-to-bottom.
+
+For a dot index `x`, payload encoding uses:
+
+```text
+byte_index = x // 8
+bit_index = 7 - (x % 8)
+payload[byte_index] |= 1 << bit_index
+```
+
+This convention is encoded by `build_text_rows()` and synthetic raster helpers.
+
+These observations resolve basic polarity and orientation. They do not prove every captured
+payload is reconstructed correctly. Lower-page residual noise and visual distortion remain
+unresolved.
+
+## Line timing
+
+The integration supports two timing modes:
+
+1. Synthetic/text jobs: 50 ms between lines.
+2. Captured replay: extracted capture intervals.
+
+The captured BTSnoop parser:
+
+- Reads host ATT opcode `0x52` writes.
+- Filters writes by the captured write ATT handle.
+- Starts after the captured INIT command.
+- Extracts the 140 57-byte `0x55` frames.
+- Computes relative host-write intervals.
+- Replays the first frame interval list as `line_delays`.
+
+The bundled capture is in:
+
+```text
+custom_components/thermo_printer_ble/captures/btsnoop_hci.log
+```
+
+The capture is only a replay/debug reference. It is not a universal image for every printer.
+
+## 5A07 pause notification
+
+Notification prefix:
+
+```text
+5A07
+```
+
+Interpretation:
+
+- Thermal-head cooling/pause notification
+- Handler should pause raster delivery
+
+Established pause behavior:
+
+```text
+pause approximately 590 ms
+clear notification state
+continue raster delivery
+```
+
+The exact meaning of all 0x5A07 fields is not established.
+
+## Completion notification
+
+Confirmed completion frame:
+
+```text
+5A06008C0100000000000000
+```
+
+Properties:
+
+- Prefix: `5A06`
+- Observed meaning: print completion
+- Wait timeout: 30 seconds
+
+The integration waits for `5A06` after the raster stream, then sends END whether completion
+arrived or timed out.
+
+Do not mark a print successful merely because every 57-byte line write was accepted. Physical
+paper movement or a matching `5A06` notification is stronger evidence.
+
+## End frame
+
+Exact end frame:
+
+```text
+5A04008C0100000000000000
+```
+
+Properties:
+
+- Length: 12 bytes
+- Prefix: `5A04`
+- Mode byte: `01`
+- Sent after completion or 30-second completion timeout
+
+The status sensor is updated as:
+
+```text
+DONE           5A06 received and END sent
+PRINT_TIMEOUT  no 5A06 before timeout
+DISCONNECTED   BLE disconnected
+ERROR          exception or print failure
+```
+
+## Notification prefix summary
+
+| Prefix | Established meaning |
+|---|---|
+| `5A01` | INIT/handshake response |
+| `5A02` | Battery/paper/charging/status information; fields not fully decoded |
+| `5A04` | Print-session start/end acknowledgement |
+| `5A06` | Print completion |
+| `5A07` | Pause/cooling notification |
+| `5A0A` | Handshake A response |
+| `5A0B` | Handshake B/ready response |
+
+An unknown `5Axx` prefix should be logged and not assumed to be success or failure.
+
+## Optional 5A0C density command
+
+A public test used:
+
+```text
+5A0C07
+```
+
+This command is commonly associated with density/black-level behavior. It was not present in
+the captured official print job. Live tests did not establish that it improves the result.
+
+For future debugging:
+
+- Do not send `5A0C07` as part of the baseline sequence.
+- Capture the printer state before and after the command.
+- Test one density value at a time.
+- Record whether output darkness, row spacing, or thermal behavior changes.
+- Do not infer that a setting is supported if only an FFE1 write status is received.
+
+## Text rendering
+
+Text is rendered at 424×140 with uppercase 5×7 glyphs.
+
+Behavior:
+
+- Maximum 9 lines are retained.
+- Lines wrap at 424 dots.
+- Unsupported characters become `?`.
+- Lowercase ASCII is converted to uppercase.
+- Non-ASCII characters are replaced by `?`.
+- Newlines create new raster lines.
+- Glyph columns are packed MSB-first.
+
+The integration does not implement:
+
+- ESC/POS rendering
+- Arbitrary font selection
+- Downloaded image conversion
+- Barcode/QR generation
+- Paper-size adjustment
+- Proportional text
+
+Standard ESC/POS payloads have been tested and did not print text with the established protocol.
+
+## Synthetic raster tests
+
+The reverse-engineered layout can be tested with:
+
+- Full blank/solid bands
+- `0xAA`/`0x55` bands
+- First-byte and last-byte markers
+- Horizontal byte rulers
+- Full-width bit grids
+- Isolated adjacent-byte lanes
+- 140-row binary numbering
+- Combined border/cross/band/corner layout
+
+The `build_text_rows()` helper does not prove that all thermal printer models interpret raster
+data identically. Use a new GATT capture if visual output differs.
+
+## Capturing a new printer job
+
+To capture a future print job:
+
+1. Install/enable the HCI BTSnoop capture on the Android or Linux host.
+2. Use the official app or a controlled test client.
+3. Record the complete init/handshake/start/lines/end transaction.
+4. Export a fresh BTSnoop file.
+5. Use one printer model, firmware, app version, and BLE backend per capture.
+6. Record MTU, notification values, host writes, timestamps, and physical paper output.
+7. Compare the write ATT handle and notify ATT handle.
+8. Extract each frame verbatim before changing it.
+
+Do not mix a new printer capture with the bundled capture without noting firmware/model
+differences.
+
+## Debugging a failed print
+
+Record these items in order:
+
+```text
+printer reachable/advertising
+BLE backend and adapter
+GATT connected
+FFE1 write handle
+FFE2 notify handle
+negotiated MTU
+notification subscription success
+INIT write result
+FFE2 5A01 response
+5A0A write result and 5A0A response
+5A0B write result and 5A0B response
+START write result
+line 0 and line 139 write results
+5A07 pause frames
+5A06 completion frame
+END write result
+paper movement
+```
+
+### Success criteria
+
+Use all available criteria:
+
+1. GATT connection remains established.
+2. FFE1 write calls return success.
+3. FFE2 handshake responses arrive.
+4. 140 line frames reach FFE1.
+5. `5A06` completion arrives.
+6. END is sent.
+7. Thermal paper moves or prints.
+
+### Failure classes
+
+| Symptom | Likely issue class | First debugging step |
+|---|---|---|
+| Printer not found | Adapter reachability/discovery | Verify address and proximity |
+| GATT connect fails | Connection slot, pairing, transport | Retry and inspect BLE backend |
+| INIT write fails | Wrong handle/write properties | Re-discover FFE1 |
+| No notifications | Subscription/CCCD/descriptor issue | Re-register FFE2 and record result |
+| No 5A06 | Handshake or raster stream issue | Log notifications and exact frames |
+| Write accepted, no paper | Printer state or BLE transport issue | Use captured replay and compare |
+| Distorted image | Raster polarity/layout/timing/transport | Isolate one row or synthetic test |
+| Printer sleeps | Device inactivity | Record elapsed idle time |
+
+## Power behavior
+
+Direct observations for the tested device:
+
+- The printer turned off after approximately five minutes of inactivity.
+- Connecting charging caused an immediate BLE disconnect in at least one test.
+
+No established protocol command is known to:
+
+- Disable inactivity power-off.
+- Re-enable BLE while charging.
+- Reset the inactivity timer.
+
+Do not claim that a BLE frame can control charging or inactivity until the command and
+notification have been captured and reproduced.
+
+## Implementation cautions
+
+- Keep a single active GATT connection for the print job.
+- Serialize print actions with an async lock.
+- Do not reuse a stale Bleak client after disconnect.
+- Subscribe to notifications again after reconnection.
+- Reset notification state before a new print.
+- Do not use write-with-response.
+- Keep exact frame bytes unchanged in captured replay.
+- Preserve timing unless a test establishes a needed change.
+- Set `BUSY`, `DONE`, `PRINT_TIMEOUT`, and `ERROR` visibly.
+- Log exception type and BLE write/notification result.
+- Avoid modifying the capture parser to fit one byte incorrectly; preserve evidence.
+
+## Future implementation targets
+
+The next useful improvements are:
+
+1. Add a printer-model/firmware field to config entries.
+2. Expose a diagnostics/download action without secrets.
+3. Add configurable notification timeout and line interval.
+4. Record complete BLE trace bundles.
+5. Decode 0x5A02 status bytes.
+6. Decode 0x5A05, 0x5A07, and 0x5A0C fields.
+7. Add a minimal one-line replay action.
+8. Compare Android, Windows, Raspberry Pi, and ESP32 transport behavior.
+9. Determine whether 424 dots is exactly 53 bytes or includes alignment behavior.
+10. Determine whether the 53-byte raster payload represents one or two physical lines.
+
+## Non-goals
+
+This integration should not:
+
+- Embed Home Assistant credentials.
+- Embed Wi-Fi credentials.
+- Embed MQTT credentials.
+- Embed the printer owner/device MAC as a fixed default.
+- Claim that partial BLE writes prove successful physical printing.
+- Present an unverified density or status field as official behavior.
+
+## Security and privacy for public captures
+
+Before publishing captures:
+
+- Remove or anonymize BLE device addresses.
+- Remove host/MAC identity values.
+- Remove user-specific names or tokens.
+- Remove Wi-Fi/network data.
+- Review BTSnoop payloads for device identity/status strings.
+- Keep the raw capture only if its payload has been reviewed.
+
+The BTSnoop format can contain bytes beyond the printer frames, including device discovery and
+transport metadata. Review the complete file, not only the extracted `0x55`/`0x5A` values.

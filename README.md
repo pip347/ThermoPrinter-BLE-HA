@@ -84,3 +84,8 @@ official Thermo Printer API and may not work consistently across printer variant
 
 The text renderer supports uppercase ASCII text with a 424-dot-wide, 140-row raster.
 
+## Protocol documentation
+
+See [PROTOCOL.md](PROTOCOL.md) for the reverse-engineered GATT, handshake, notification,
+frame, raster, timing, replay, and debugging details.
+
