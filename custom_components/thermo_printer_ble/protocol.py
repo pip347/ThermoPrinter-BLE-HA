@@ -12,6 +12,7 @@ from .const import (
     PRINT_HEIGHT_ROWS,
     PRINT_WIDTH_DOTS,
     RASTER_ROW_BYTES,
+    MAX_PRINT_CHUNK_ROWS,
 )
 from .font_bitmaps import FONT_SPECS, FONT_WEIGHTS
 
@@ -80,7 +81,7 @@ def build_job(rows: list[bytes]) -> tuple[bytes, list[bytes], bytes]:
 
 def split_raster_rows(
     rows: list[bytes],
-    max_rows: int = PRINT_HEIGHT_ROWS,
+    max_rows: int = MAX_PRINT_CHUNK_ROWS,
 ) -> list[list[bytes]]:
     """Split a variable-height raster into bounded printer jobs."""
     if max_rows <= 0:

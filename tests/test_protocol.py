@@ -114,8 +114,10 @@ class ProtocolFrameTests(unittest.TestCase):
 
     def test_ble_line_pacing_has_ack_and_safety_margin(self) -> None:
         const = sys.modules["custom_components.thermo_printer_ble.const"]
-        self.assertGreaterEqual(const.LINE_INTERVAL_SECONDS, 0.050)
+        self.assertGreaterEqual(const.LINE_INTERVAL_SECONDS, 0.100)
         self.assertGreaterEqual(const.LINE_ACK_SECONDS, 0.250)
+        self.assertEqual(const.MAX_PRINT_CHUNK_ROWS, 70)
+        self.assertGreaterEqual(const.CHUNK_COOLDOWN_SECONDS, 2.0)
 
     def test_line_frame_holds_two_dot_rows(self) -> None:
         start, lines, end = protocol.build_job(
@@ -293,7 +295,7 @@ class ProtocolFrameTests(unittest.TestCase):
         chunks = protocol.split_raster_rows(rows)
 
         self.assertGreater(len(chunks), 1)
-        self.assertTrue(all(len(chunk) <= 140 for chunk in chunks))
+        self.assertTrue(all(len(chunk) <= 70 for chunk in chunks))
         self.assertEqual([row for chunk in chunks for row in chunk], rows)
 
     def test_bundled_capture_replays_140_rows(self) -> None:

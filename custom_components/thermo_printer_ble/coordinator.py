@@ -24,6 +24,7 @@ from .const import (
     LINE_INTERVAL_SECONDS,
     LINE_PAUSE_SECONDS,
     LINE_ACK_SECONDS,
+    CHUNK_COOLDOWN_SECONDS,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
@@ -215,7 +216,7 @@ class ThermoPrinterRuntime:
                 density_frame=density_frame if chunk_index == 0 else None,
             )
             if chunk_index + 1 < len(chunks):
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(CHUNK_COOLDOWN_SECONDS)
 
     async def _async_send_job(
         self,
