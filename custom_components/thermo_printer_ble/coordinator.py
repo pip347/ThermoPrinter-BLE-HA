@@ -23,8 +23,9 @@ from .const import (
     DENSITY_TEST_FRAME,
     LINE_INTERVAL_SECONDS,
     LINE_PAUSE_SECONDS,
-    LINE_ACK_SECONDS,
-    CHUNK_COOLDOWN_SECONDS,
+    MAX_STALLED_RESENDS,
+    PRINT_IDLE_TIMEOUT_SECONDS,
+    PRINTER_FULL_TIMEOUT_SECONDS,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
@@ -37,7 +38,6 @@ from .protocol import (
     build_layout_rows,
     build_text_rows,
     extract_capture_job,
-    split_raster_rows,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,6 +64,9 @@ class ThermoPrinterRuntime:
         self._notification_event = asyncio.Event()
         self._notify_started = False
         self._pause_requested = False
+        self._printer_full = False
+        self._resend_from: int | None = None
+        self._print_completed = False
         self._status_listeners: list[Callable[[str], None]] = []
         self._text_to_print = ""
 
@@ -95,17 +98,16 @@ class ThermoPrinterRuntime:
     def _notification_handler(self, _characteristic: object, data: bytearray) -> None:
         """Handle FFE2 status notifications."""
         status = bytes(data).hex().upper()
-        if status.startswith("5A07"):
-            self._pause_requested = True
-            _LOGGER.warning(
-                "Thermo Printer requested backpressure pause: %s",
-                status,
-            )
+        # Flow control is latched: a later 5A02 status must not overwrite it.
+        if status.startswith("5A05") and len(data) >= 4:
+            self._resend_from = int.from_bytes(data[2:4], "big")
+            self._printer_full = False
         elif status.startswith("5A06"):
-            _LOGGER.warning(
-                "Thermo Printer reported raster completion: %s",
-                status,
-            )
+            self._print_completed = True
+        elif status.startswith("5A07"):
+            self._pause_requested = True
+        elif status.startswith("5A08"):
+            self._printer_full = True
         self._notification_text = status
         self._notification_event.set()
         self.hass.loop.call_soon_threadsafe(self._publish_status, status)
@@ -200,23 +202,99 @@ class ThermoPrinterRuntime:
                 pass
         return self._notification_text.startswith(prefix)
 
+    async def _async_stream_lines(
+        self,
+        client: BleakClient,
+        line_frames: list[bytes],
+        line_delays: list[float] | None,
+    ) -> bool:
+        """Send line frames, resending on request, until the printer completes."""
+        loop = asyncio.get_running_loop()
+        next_write = loop.time()
+        idle_deadline = next_write + PRINT_IDLE_TIMEOUT_SECONDS
+        full_deadline: float | None = None
+        last_resend = -1
+        stalled_resends = 0
+        index = 0
+
+        while not self._print_completed:
+            if self._resend_from is not None:
+                index, self._resend_from = self._resend_from, None
+                stalled_resends = stalled_resends + 1 if index <= last_resend else 0
+                if stalled_resends >= MAX_STALLED_RESENDS:
+                    break
+                last_resend = index
+                _LOGGER.debug("Printer requested a resend from line %d", index)
+                next_write = loop.time()
+                idle_deadline = next_write + PRINT_IDLE_TIMEOUT_SECONDS
+
+            if self._take_pause_request():
+                _LOGGER.debug(
+                    "Printer requested a backpressure pause at line %d",
+                    index,
+                )
+                await asyncio.sleep(LINE_PAUSE_SECONDS)
+                next_write = loop.time()
+                continue
+
+            if not self._printer_full:
+                full_deadline = None
+            elif full_deadline is None:
+                full_deadline = loop.time() + PRINTER_FULL_TIMEOUT_SECONDS
+
+            if full_deadline is not None or index >= len(line_frames):
+                wait_until = full_deadline or idle_deadline
+                self._notification_event.clear()
+                try:
+                    await asyncio.wait_for(
+                        self._notification_event.wait(),
+                        timeout=max(0.0, wait_until - loop.time()),
+                    )
+                except TimeoutError:
+                    if full_deadline is None:
+                        break
+                    # Resume; the printer asks again for anything it drops.
+                    self._printer_full = False
+                next_write = loop.time()
+                continue
+
+            await client.write_gatt_char(
+                CHAR_WRITE_UUID,
+                line_frames[index],
+                response=False,
+            )
+            index += 1
+            idle_deadline = loop.time() + PRINT_IDLE_TIMEOUT_SECONDS
+
+            if line_delays is not None:
+                if index < len(line_delays):
+                    await asyncio.sleep(line_delays[index])
+            else:
+                # Deadline pacing keeps slow BLE writes from adding up.
+                next_write += LINE_INTERVAL_SECONDS
+                await asyncio.sleep(max(0.0, next_write - loop.time()))
+
+        if not self._print_completed:
+            _LOGGER.warning(
+                "Printer did not confirm completion; stopped at line %d of %d",
+                index,
+                len(line_frames),
+            )
+        return self._print_completed
+
     async def async_print_rows(
         self,
         rows: list[bytes],
         density_frame: bytes | None = None,
     ) -> None:
         """Frame 48-byte raster rows and print them."""
-        chunks = split_raster_rows(rows)
-        for chunk_index, chunk in enumerate(chunks):
-            start_frame, line_frames, end_frame = build_job(chunk)
-            await self._async_send_job(
-                start_frame,
-                line_frames,
-                end_frame,
-                density_frame=density_frame if chunk_index == 0 else None,
-            )
-            if chunk_index + 1 < len(chunks):
-                await asyncio.sleep(CHUNK_COOLDOWN_SECONDS)
+        start_frame, line_frames, end_frame = build_job(rows)
+        await self._async_send_job(
+            start_frame,
+            line_frames,
+            end_frame,
+            density_frame=density_frame,
+        )
 
     async def _async_send_job(
         self,
@@ -277,54 +355,20 @@ class ThermoPrinterRuntime:
                         response=False,
                     )
 
+                self._printer_full = False
+                self._resend_from = None
+                self._print_completed = False
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
                     start_frame,
                     response=False,
                 )
 
-                loop = asyncio.get_running_loop()
-                next_write = loop.time()
-                for index, line_frame in enumerate(line_frames):
-                    if self._take_pause_request():
-                        _LOGGER.debug(
-                            "Printer requested a backpressure pause at line %d",
-                            index,
-                        )
-                        await asyncio.sleep(LINE_PAUSE_SECONDS)
-                        next_write = loop.time()
-
-                    self._notification_text = ""
-                    self._notification_event.clear()
-                    await client.write_gatt_char(
-                        CHAR_WRITE_UUID,
-                        line_frame,
-                        response=False,
-                    )
-                    await self._wait_for_notification("5A02", LINE_ACK_SECONDS)
-                    if self._take_pause_request():
-                        _LOGGER.debug(
-                            "Printer requested a post-write pause at line %d",
-                            index,
-                        )
-                        await asyncio.sleep(LINE_PAUSE_SECONDS)
-                        next_write = loop.time()
-
-                    if line_delays is not None:
-                        if index + 1 < len(line_delays):
-                            await asyncio.sleep(line_delays[index + 1])
-                    else:
-                        # Deadline pacing keeps slow BLE writes from adding up.
-                        next_write += LINE_INTERVAL_SECONDS
-                        await asyncio.sleep(max(0.0, next_write - loop.time()))
-
-                completion_received = await self._wait_for_notification("5A06", 30.0)
-                if not completion_received:
-                    _LOGGER.warning(
-                        "Thermo Printer did not report 5A06 completion; "
-                        "printed line frames=%d",
-                        len(line_frames),
-                    )
+                completion_received = await self._async_stream_lines(
+                    client,
+                    line_frames,
+                    line_delays,
+                )
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
                     end_frame,

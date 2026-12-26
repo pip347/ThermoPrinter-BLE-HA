@@ -8,6 +8,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -111,13 +112,6 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(int.from_bytes(end[2:4], "big"), 292)
         self.assertEqual(len(start), 12)
         self.assertEqual(len(end), 12)
-
-    def test_ble_line_pacing_has_ack_and_safety_margin(self) -> None:
-        const = sys.modules["custom_components.thermo_printer_ble.const"]
-        self.assertGreaterEqual(const.LINE_INTERVAL_SECONDS, 0.100)
-        self.assertGreaterEqual(const.LINE_ACK_SECONDS, 0.250)
-        self.assertEqual(const.MAX_PRINT_CHUNK_ROWS, 70)
-        self.assertGreaterEqual(const.CHUNK_COOLDOWN_SECONDS, 2.0)
 
     def test_line_frame_holds_two_dot_rows(self) -> None:
         start, lines, end = protocol.build_job(
@@ -289,15 +283,6 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(int.from_bytes(end[2:4], "big"), len(line_frames))
         self.assertEqual(len(line_frames), (len(rows) + 1) // 2)
 
-    def test_long_layout_is_split_into_safe_raster_jobs(self) -> None:
-        text = "\n".join(f"Řádek {index}" for index in range(1, 21))
-        rows = protocol.build_layout_rows([{"text": text, "size": "body"}])
-        chunks = protocol.split_raster_rows(rows)
-
-        self.assertGreater(len(chunks), 1)
-        self.assertTrue(all(len(chunk) <= 70 for chunk in chunks))
-        self.assertEqual([row for chunk in chunks for row in chunk], rows)
-
     def test_bundled_capture_replays_140_rows(self) -> None:
         capture = (
             COMPONENT_ROOT
@@ -356,7 +341,60 @@ class CoordinatorBackpressureTests(unittest.TestCase):
         self.assertTrue(runtime._take_pause_request())
         self.assertFalse(runtime._take_pause_request())
 
-    def test_wait_for_line_ack_accepts_status_notification(self) -> None:
+
+class FakePrinter:
+    """Drop one line frame once, then ask for it again with 5A05."""
+
+    is_connected = True
+
+    def __init__(self, runtime, dropped_line: int, reports_full: bool) -> None:
+        self.runtime = runtime
+        self.dropped_line = dropped_line
+        self.reports_full = reports_full
+        self.dropped = False
+        self.expected = 0
+        self.written: list[int] = []
+        self.printed: list[int] = []
+
+    def notify(self, frame: str) -> None:
+        self.runtime._notification_handler(None, bytearray.fromhex(frame))
+
+    async def start_notify(self, *_args) -> None:
+        pass
+
+    async def stop_notify(self, *_args) -> None:
+        pass
+
+    async def write_gatt_char(self, _uuid, data: bytes, response: bool) -> None:
+        if data[0] != 0x55:
+            if data[:2] in (b"\x5a\x01", b"\x5a\x0a", b"\x5a\x0b"):
+                self.notify(data[:2].hex())
+            elif data[:2] == b"\x5a\x04" and data[4] == 0:
+                self.expected = int.from_bytes(data[2:4], "big")
+            return
+
+        number = int.from_bytes(data[1:3], "big")
+        self.written.append(number)
+        resend = f"5A05{self.dropped_line:04X}01"
+        if number == self.dropped_line and not self.dropped:
+            self.dropped = True
+            if self.reports_full:
+                self.notify("5A08")
+                asyncio.get_running_loop().call_later(0.01, self.notify, resend)
+            return
+        if number == len(self.printed):
+            self.printed.append(number)
+        if not self.reports_full and self.written.count(number) == 1:
+            if number == self.expected - 1:
+                self.notify(resend)
+        if len(self.printed) == self.expected:
+            self.notify("5A06")
+
+
+class CoordinatorResendTests(unittest.TestCase):
+    """Verify that lines the printer drops are sent again."""
+
+    def _print_with(self, reports_full: bool) -> FakePrinter:
         class FakeLoop:
             def call_soon_threadsafe(self, callback, *args) -> None:
                 callback(*args)
@@ -369,14 +407,24 @@ class CoordinatorBackpressureTests(unittest.TestCase):
             "AA:BB:CC:DD:EE:FF",
             "Thermo Printer",
         )
-        runtime._notification_text = ""
-        runtime._notification_event.clear()
+        printer = FakePrinter(runtime, 3, reports_full)
+        runtime._client = printer
+        with (
+            mock.patch.object(coordinator, "LINE_INTERVAL_SECONDS", 0),
+            mock.patch.object(coordinator, "PRINT_IDLE_TIMEOUT_SECONDS", 1),
+        ):
+            asyncio.run(runtime.async_print_rows([bytes(48)] * 20))
+        self.assertEqual(runtime.status, "DONE")
+        self.assertEqual(printer.printed, list(range(10)))
+        return printer
 
-        async def run_check() -> bool:
-            runtime._notification_handler(None, bytearray.fromhex("5A02"))
-            return await runtime._wait_for_notification("5A02", 0.250)
+    def test_resend_requested_after_last_line(self) -> None:
+        printer = self._print_with(reports_full=False)
+        self.assertEqual(printer.written, [*range(10), *range(3, 10)])
 
-        self.assertTrue(asyncio.run(run_check()))
+    def test_full_printer_stops_stream_until_resend_request(self) -> None:
+        printer = self._print_with(reports_full=True)
+        self.assertEqual(printer.written, [*range(4), *range(3, 10)])
 
 
 if __name__ == "__main__":

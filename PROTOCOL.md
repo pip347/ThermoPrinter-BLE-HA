@@ -417,6 +417,26 @@ Properties:
 The integration waits for `5A06` after the raster stream, then sends END whether completion
 arrived or timed out.
 
+## Flow control and resend
+
+Observed on 2026-12-26 during a 196-frame job sent at 10 ms per line:
+
+```text
+5A0400C40000390000000000   START echo
+5A0800000000000000000000   about 1.7 s later
+5A0500AC0100000000000000   about 0.9 s after 5A08
+5A0600C40100000000000000   about 6 s later, request unanswered
+```
+
+The paper stopped at dot row 344, which is line frame `0x00AC`.
+
+- `5A05 LLLL`: resend line frames starting at number `LLLL` (big-endian).
+- `5A08`: printer cannot take more lines (inferred from the sequence above). The integration
+  stops sending until `5A05` arrives, or resumes after 5 seconds.
+
+A `5A05` can arrive after the last line frame was sent, so the integration keeps serving
+resend requests until `5A06`.
+
 Do not mark a print successful merely because every 100-byte line write was accepted. Physical
 paper movement or a matching `5A06` notification is stronger evidence.
 
@@ -451,8 +471,10 @@ ERROR          exception or print failure
 | `5A01` | INIT/handshake response |
 | `5A02` | Battery/paper/charging/status information; fields not fully decoded |
 | `5A04` | Print-session start/end acknowledgement |
+| `5A05` | Resend line frames from the given number |
 | `5A06` | Print completion |
 | `5A07` | Pause/cooling notification |
+| `5A08` | Printer buffer full (inferred) |
 | `5A0A` | Handshake A response |
 | `5A0B` | Handshake B/ready response |
 

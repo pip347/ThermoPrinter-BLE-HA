@@ -18,10 +18,11 @@ RASTER_ROW_BYTES = PRINT_WIDTH_DOTS // 8
 # A line frame is 0x55, a 2-byte line number, two dot rows, and 0x00.
 LINE_DATA_BYTES = 2 * RASTER_ROW_BYTES
 LINE_FRAME_BYTES = LINE_DATA_BYTES + 4
-# Keep a conservative BLE write margin under slower adapters and BT stacks.
-LINE_INTERVAL_SECONDS = 0.100
+# The official app averages about 11 ms per line.
+LINE_INTERVAL_SECONDS = 0.010
 LINE_PAUSE_SECONDS = 0.590
-LINE_ACK_SECONDS = 0.250
-MAX_PRINT_CHUNK_ROWS = 70
-CHUNK_COOLDOWN_SECONDS = 2.0
+# After 5A08 (buffer full) the printer asks for a resend within about a second.
+PRINTER_FULL_TIMEOUT_SECONDS = 5.0
+PRINT_IDLE_TIMEOUT_SECONDS = 30.0
+MAX_STALLED_RESENDS = 5
 DENSITY_TEST_FRAME = bytes.fromhex("5A0C07")
