@@ -3,9 +3,9 @@
 ## Unreleased
 
 - Added config-entry selectors to Thermo Printer action fields for easier automation setup.
-- Increased body text to a native 14x18-dot bitmap with direct Czech diacritics and a
-  14-dot advance. Title and subtitle remain 16x22 and 12x16 matrices.
-- Added native title, subtitle, and body bitmap fonts for mixed-size text layouts.
+- Reduced the text hierarchy to Title and Body.
+- Replaced generated/alternate glyph sets with upstream Thermal Sans Mono v0.2 BDF
+  fonts and bundled the 12x24 and 9x17 source matrices.
 - Added uppercase/lowercase Czech and printable special-character support.
 - Extended `thermo_printer_ble.print_text` with optional structured `sections`.
 - Increased the native Text-to-print entity limit to 4096 characters.
@@ -14,7 +14,6 @@
   Verified on the printer with the blank page, longer text, and capture replay.
 - Changed line pacing from 50 ms to 10 ms, close to the app's average.
 - Fixed long text printouts: the raster is now sized to the text instead of always 292 frames.
-  Glyphs are scaled 4x.
 - Text printing no longer sends `5A0C` density commands, so it keeps the printer's setting.
 - The start-frame byte 6 is now the largest dot count of any dot row (capped at 255) instead of
   `FF`.

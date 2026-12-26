@@ -1,6 +1,6 @@
 print_text:
   name: Print text
-  description: Render plain text or a title/subtitle/body layout and print it on the Thermo Printer.
+  description: Render plain text or a title/body layout and print it on the Thermo Printer.
   fields:
     entry_id:
       name: Config entry
@@ -18,7 +18,7 @@ print_text:
           multiline: true
     sections:
       name: Layout sections
-      description: Optional list of text sections with size title, subtitle, or body.
+      description: Optional list of text sections with size title or body.
       required: false
 
 print_test_page:

@@ -98,8 +98,8 @@ class ProtocolFrameTests(unittest.TestCase):
     def test_text_raster_is_sized_to_its_content(self) -> None:
         one_line = protocol.build_text_rows("HELLO")
         two_lines = protocol.build_text_rows("HELLO\nWORLD")
-        self.assertEqual(len(one_line), 56)
-        self.assertEqual(len(two_lines), 80)
+        self.assertEqual(len(one_line), 58)
+        self.assertEqual(len(two_lines), 84)
         self.assertTrue(all(len(row) == 48 for row in two_lines))
         self.assertTrue(any(any(row) for row in one_line))
 
@@ -107,33 +107,34 @@ class ProtocolFrameTests(unittest.TestCase):
         title_width, title_height, title_advance, title_line, title_glyphs = (
             protocol.FONT_SPECS["title"]
         )
-        subtitle_width, subtitle_height, subtitle_advance, subtitle_line, subtitle_glyphs = (
-            protocol.FONT_SPECS["subtitle"]
-        )
         body_width, body_height, body_advance, body_line, body_glyphs = (
             protocol.FONT_SPECS["body"]
         )
 
         self.assertEqual(
             (title_width, title_height, title_advance, title_line),
-            (16, 22, 16, 24),
-        )
-        self.assertEqual(
-            (subtitle_width, subtitle_height, subtitle_advance, subtitle_line),
-            (12, 16, 12, 20),
+            (12, 24, 12, 26),
         )
         self.assertEqual(
             (body_width, body_height, body_advance, body_line),
-            (14, 18, 14, 20),
+            (9, 17, 9, 19),
         )
-        self.assertEqual(set(title_glyphs), set(subtitle_glyphs))
         self.assertEqual(set(title_glyphs), set(body_glyphs))
+        self.assertEqual(
+            {
+                "title": protocol.FONT_WEIGHTS["title"],
+                "body": protocol.FONT_WEIGHTS["body"],
+            },
+            {
+                "title": "regular",
+                "body": "regular",
+            },
+        )
 
     def test_layout_sections_use_independent_native_fonts(self) -> None:
         rows = protocol.build_layout_rows(
             [
                 {"text": "DATE", "size": "title"},
-                {"text": "Weather", "size": "subtitle"},
                 {"text": "Příliš žluťoučký kůň.", "size": "body"},
             ]
         )
@@ -156,7 +157,7 @@ class ProtocolFrameTests(unittest.TestCase):
         )
         self.assertEqual(precomposed, decomposed)
 
-        for size in ("title", "subtitle"):
+        for size in ("title", "body"):
             precomposed = protocol.build_layout_rows(
                 [{"text": "Příliš žluťoučký kůň.", "size": size}]
             )
@@ -169,6 +170,15 @@ class ProtocolFrameTests(unittest.TestCase):
         upper = protocol.build_layout_rows([{"text": "A", "size": "body"}])
         lower = protocol.build_layout_rows([{"text": "a", "size": "body"}])
         self.assertNotEqual(upper, lower)
+
+    def test_problematic_reference_fragment_glyphs_are_distinct(self) -> None:
+        characters = "1sinhla"
+        for size_name, _glyph_spec in protocol.FONT_SPECS.items():
+            glyphs = _glyph_spec[4]
+            rendered = {char: glyphs[char] for char in characters}
+            with self.subTest(size=size_name):
+                self.assertTrue(all(any(glyph) for glyph in rendered.values()))
+                self.assertEqual(len(set(rendered.values())), len(characters))
 
     def test_supported_czech_and_special_characters_exist_at_all_sizes(self) -> None:
         czech = "ÁČĎÉĚÍŇÓŘŠŤÚŮÝŽáčďéěíňóřšťúůýž"
@@ -192,17 +202,13 @@ class ProtocolFrameTests(unittest.TestCase):
 
     def test_layout_wraps_before_paper_width(self) -> None:
         title = protocol.build_layout_rows(
-            [{"text": "A" * 25, "size": "title"}]
-        )
-        subtitle = protocol.build_layout_rows(
-            [{"text": "A" * 33, "size": "subtitle"}]
+            [{"text": "A" * 33, "size": "title"}]
         )
         body = protocol.build_layout_rows(
-            [{"text": "A" * 27, "size": "body"}]
+            [{"text": "A" * 43, "size": "body"}]
         )
         self.assertGreater(len(title), 56)
-        self.assertGreater(len(subtitle), 52)
-        self.assertGreater(len(body), 46)
+        self.assertGreater(len(body), 50)
 
     def test_bundled_capture_replays_140_rows(self) -> None:
         capture = (

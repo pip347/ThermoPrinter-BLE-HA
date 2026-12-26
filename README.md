@@ -10,7 +10,7 @@ This protocol is reverse engineered and was tested specifically on the Tronic Mi
 - Thermo Printer status sensor
 - Text-to-print text entity
 - Print text button
-- Three native bitmap text sizes: title, subtitle, and body
+- Two native bitmap text sizes: title and body
 - Czech characters and printable punctuation/special characters
 - Print test-page button
 - Print diagnostic-page button
@@ -95,21 +95,16 @@ data:
   sections:
     - text: "26. prosince 2026"
       size: "title"
-    - text: "Počasí"
-      size: "subtitle"
     - text: "Zataženo, ve vyšších polohách může pršet."
       size: "body"
-    - text: "Zajímavost z Wikipedie"
-      size: "subtitle"
     - text: "Praha je hlavní město České republiky."
       size: "body"
 ```
 
 Available section sizes:
 
-- `title`: native 16x22-dot Thermal Sans Mono bitmap, 16-dot character advance
-- `subtitle`: native 12x16-dot Thermal Sans Mono bitmap, 12-dot character advance
-- `body`: native 14x18-dot Thermal Sans Mono bitmap, 14-dot character advance
+- `title`: upstream Thermal Sans Mono 12x24-dot bitmap
+- `body`: upstream Thermal Sans Mono 9x17-dot bitmap
 
 The renderer supports uppercase and lowercase Czech characters, printable ASCII, and common
 typographic/special characters. Unsupported Unicode characters are printed as `?`.

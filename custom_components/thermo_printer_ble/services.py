@@ -20,7 +20,7 @@ TEXT_SECTION_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_TEXT): cv.string,
         vol.Optional(ATTR_SIZE, default="body"): vol.In(
-            ("title", "subtitle", "body")
+            ("title", "body")
         ),
     }
 )

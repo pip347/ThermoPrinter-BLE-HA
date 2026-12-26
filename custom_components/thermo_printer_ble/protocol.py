@@ -13,7 +13,7 @@ from .const import (
     PRINT_WIDTH_DOTS,
     RASTER_ROW_BYTES,
 )
-from .font_bitmaps import FONT_SPECS
+from .font_bitmaps import FONT_SPECS, FONT_WEIGHTS
 
 
 INIT_FRAME = bytes.fromhex("5A0100000000000000000000")
@@ -239,7 +239,7 @@ def extract_capture_job(
 
 TEXT_MARGIN_DOTS = 16
 TEXT_SECTION_GAP_DOTS = 4
-TEXT_LAYOUT_SIZES = ("title", "subtitle", "body")
+TEXT_LAYOUT_SIZES = ("title", "body")
 
 
 def _normalize_layout_text(text: str) -> str:
@@ -283,7 +283,7 @@ def _wrapped_lines(text: str, font_spec: tuple[int, int, int, int, dict[str, byt
 
 
 def build_layout_rows(sections: list[dict[str, str]]) -> list[bytes]:
-    """Render title, subtitle, and body sections into a variable-height raster."""
+    """Render title and body sections into a variable-height raster."""
     if not sections:
         sections = [{"text": "", "size": "body"}]
 
@@ -297,7 +297,7 @@ def build_layout_rows(sections: list[dict[str, str]]) -> list[bytes]:
         size = section.get("size", "body")
         if size not in TEXT_LAYOUT_SIZES:
             raise ValueError(
-                f"Unknown text size {size!r}; expected title, subtitle, or body"
+                f"Unknown text size {size!r}; expected title or body"
             )
         text = section.get("text", "")
         if not isinstance(text, str):

@@ -514,16 +514,15 @@ For future debugging:
 
 ## Text rendering
 
-Text is rendered in 384 dots with three bundled native 1-bit bitmap fonts:
+Text is rendered in 384 dots with two bundled upstream Thermal Sans Mono 1-bit bitmap fonts:
 
-- `title`: native Thermal Sans Mono, 16×22-dot matrix, 16-dot advance
-- `subtitle`: native Thermal Sans Mono, 12×16-dot matrix, 12-dot advance
-- `body`: native Thermal Sans Mono, 14×18-dot matrix, 14-dot advance
+- `title`: 12×24-dot matrix, 12-dot advance
+- `body`: 9×17-dot matrix, 9-dot advance
 
 Behavior:
 
 - Plain text uses the title font for backward compatibility.
-- Structured layouts can combine title, subtitle, and body sections.
+- Structured layouts can combine title and body sections.
 - The raster height follows the rendered lines, with a 16-row margin above and below.
 - Lines wrap at each font's native advance width.
 - Uppercase and lowercase ASCII/Czech characters are preserved.
