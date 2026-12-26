@@ -2,6 +2,8 @@
 
 A Home Assistant custom integration for direct Bluetooth communication with a Thermo Printer.
 
+This protocol is reverse engineered and was tested specifically on the Tronic Mini Pocket Printer IAN 558978_2601.
+
 ## Features
 
 - Bluetooth discovery and manual setup
@@ -20,11 +22,16 @@ A Home Assistant custom integration for direct Bluetooth communication with a Th
 - `thermo_printer_ble.print_blank_page`
 - `thermo_printer_ble.print_blank_density_test`
 - `thermo_printer_ble.replay_capture`
-- 424-dot by 140-row raster support
+- 384-dot printable raster width in 53-byte protocol payload rows
 - Home Assistant native actions
 
 Enter text in the **Text to print** entity, then press **Print text**. The text entity restores
 its previously entered value across integration reloads.
+
+Text printing uses a 292-row, 384-dot printable raster with 2x-scaled 5x7 glyphs. It sends the captured
+text-job density sequence (`5A0C05`, `5A0C06`, `5A0C06`) and the corresponding 292-row start/end
+frames. These values match the captured Enter Text app print and are separate from the 140-row
+diagnostic, blank, and replay pages.
 
 ## Installation
 
@@ -118,7 +125,9 @@ data:
 The printer protocol is based on reverse-engineered proprietary BLE frames. It is not an
 official Thermo Printer API and may not work consistently across printer variants or adapters.
 
-The text renderer supports uppercase ASCII text with a 424-dot-wide, 140-row raster.
+The text renderer supports uppercase ASCII text with a 384-dot-wide, 292-row text raster.
+The printer protocol still carries 53-byte rows; the final five bytes represent 40 dots beyond
+the measured 384-dot printable width and are cleared before transmission.
 
 ## Protocol documentation
 

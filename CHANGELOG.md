@@ -2,14 +2,21 @@
 
 ## Unreleased
 
+- Fixed text printing to use the captured 292-row text format:
+  - 2x-scaled, MSB-first 5x7 glyph rendering.
+  - Captured text start/end frames: `5A04012400006D0000000000` and `5A0401240100000000000000`.
+  - Captured text density sequence: `5A0C05`, `5A0C06`, `5A0C06`.
+  - A visible raster check confirms text glyph bytes are present before BLE transmission.
 - Fixed start and end framing to encode the actual raster height instead of always using 140 rows.
 - Updated capture extraction to isolate complete jobs and replay exact start/end frames.
 - Added a native Text-to-print entity and Print text button; restored text is preserved across reloads.
 - Added dynamic raster-row validation and line-frame support beyond the 140-row baseline.
 - Added native Connect and Disconnect buttons.
 - Added a Print diagnostic page button and `thermo_printer_ble.print_diagnostic_page` action.
-- Added a 424-dot edge-marked raster diagnostic pattern for investigating right-edge noise.
-- Added a 424x140 zero-payload blank-page test.
+- Added a 384-dot edge-marked raster diagnostic pattern for investigating right-edge noise.
+- Added a 384x140 zero-payload blank-page test.
+- Corrected the printable raster width to 384 dots. The 53-byte protocol payload remains
+  unchanged, but bytes beyond the first 48 bytes are clipped from every print payload.
 - Added an isolated blank-page density test that sends `5A0C07` after the handshake and
   before START, while leaving the baseline and capture replay sequences unchanged.
 - Recorded that the latest diagnostic print showed broad speckling beyond the isolated edge

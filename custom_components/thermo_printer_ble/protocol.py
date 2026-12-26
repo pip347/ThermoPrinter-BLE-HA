@@ -9,6 +9,8 @@ from .const import (
     PRINT_HEIGHT_ROWS,
     PRINT_WIDTH_DOTS,
     RASTER_PAYLOAD_BYTES,
+    PRINTABLE_WIDTH_BYTES,
+    TEXT_PRINT_HEIGHT_ROWS,
 )
 
 
@@ -58,6 +60,17 @@ def build_line_frame(line_number: int, payload: bytes) -> bytes:
     if len(payload) != RASTER_PAYLOAD_BYTES:
         raise ValueError("Line payload must contain 53 bytes")
     return b"\x55" + line_number.to_bytes(2, "big") + payload + b"\x00"
+
+
+def clip_raster_row(payload: bytes) -> bytes:
+    """Keep a 53-byte protocol row while clearing dots beyond 384."""
+    if len(payload) != RASTER_PAYLOAD_BYTES:
+        raise ValueError("Line payload must contain 53 bytes")
+    clipped = bytearray(payload)
+    clipped[PRINTABLE_WIDTH_BYTES:] = b"\x00" * (
+        RASTER_PAYLOAD_BYTES - PRINTABLE_WIDTH_BYTES
+    )
+    return bytes(clipped)
 
 
 def extract_capture_job(
@@ -258,11 +271,21 @@ GLYPHS: dict[str, tuple[int, int, int, int, int]] = {
 }
 
 
-def build_text_rows(text: str) -> list[bytes]:
-    """Render uppercase ASCII text into 424x140 MSB-first raster rows."""
-    rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
+def build_text_rows(
+    text: str,
+    height: int = TEXT_PRINT_HEIGHT_ROWS,
+    scale: int = 2,
+) -> list[bytes]:
+    """Render uppercase ASCII text into a 384-dot MSB-first raster."""
+    if not 0 < height <= 0xFFFF:
+        raise ValueError("Text raster height must be between 1 and 65535")
+    if scale not in (1, 2, 3):
+        raise ValueError("Text scale must be 1, 2, or 3")
+
+    rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(height)]
     lines: list[str] = []
     current = ""
+    char_width = scale * 5 + scale
 
     def push_current() -> None:
         nonlocal current
@@ -277,21 +300,22 @@ def build_text_rows(text: str) -> list[bytes]:
             char = char.upper()
             if char not in GLYPHS:
                 char = "?"
-            if len(current) * 6 + 6 > PRINT_WIDTH_DOTS:
+            if len(current) * char_width + char_width > PRINT_WIDTH_DOTS:
                 push_current()
             current += char
         push_current()
 
     if not lines:
         lines = [""]
-    lines = lines[:9]
+    line_height = scale * 7 + scale
+    max_lines = max(1, height // line_height)
+    lines = lines[:max_lines]
 
-    line_height = 9
-    total_height = len(lines) * line_height
-    base_y = (PRINT_HEIGHT_ROWS - total_height) // 2
+    total_height = len(lines) * line_height - scale
+    base_y = (height - total_height) // 2
 
     for line_index, line in enumerate(lines):
-        line_width = len(line) * 6
+        line_width = len(line) * char_width - scale
         x = (PRINT_WIDTH_DOTS - line_width) // 2
         y_base = base_y + line_index * line_height
         for char in line:
@@ -299,17 +323,21 @@ def build_text_rows(text: str) -> list[bytes]:
             for gy in range(7):
                 for gx in range(5):
                     if glyph[gx] & (1 << gy):
-                        dot_x = x + gx
-                        dot_y = y_base + gy
-                        if 0 <= dot_x < PRINT_WIDTH_DOTS and 0 <= dot_y < PRINT_HEIGHT_ROWS:
-                            rows[dot_y][dot_x // 8] |= 1 << (7 - dot_x % 8)
-            x += 6
+                        for dy in range(scale):
+                            dot_y = y_base + gy * scale + dy
+                            if not 0 <= dot_y < height:
+                                continue
+                            for dx in range(scale):
+                                dot_x = x + gx * scale + dx
+                                if 0 <= dot_x < PRINT_WIDTH_DOTS:
+                                    rows[dot_y][dot_x // 8] |= 1 << (7 - dot_x % 8)
+            x += char_width
 
     return [bytes(row) for row in rows]
 
 
 def build_layout_test_rows() -> list[bytes]:
-    """Build a recognizable 424x140 raster layout test page."""
+    """Build a recognizable 384x140 raster layout test page."""
     rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
     blank = b"\x00" * RASTER_PAYLOAD_BYTES
 
@@ -320,7 +348,8 @@ def build_layout_test_rows() -> list[bytes]:
     set_solid(PRINT_HEIGHT_ROWS - 1)
     for row_index in range(PRINT_HEIGHT_ROWS):
         rows[row_index][0] = 0xFF
-        rows[row_index][-1] = 0xFF
+        dot_x = PRINT_WIDTH_DOTS - 1
+        rows[row_index][dot_x // 8] |= 1 << (7 - dot_x % 8)
 
     center = PRINT_WIDTH_DOTS // 2
     for row_index in range(20, 120):
@@ -335,9 +364,9 @@ def build_layout_test_rows() -> list[bytes]:
 
     for start_x, end_x, start_y, end_y in (
         (40, 90, 45, 65),
-        (334, 384, 45, 65),
+        (294, 344, 45, 65),
         (40, 90, 75, 95),
-        (334, 384, 75, 95),
+        (294, 344, 75, 95),
     ):
         for row_index in range(start_y, end_y):
             for dot_index in range(start_x, end_x):
@@ -366,14 +395,14 @@ def build_diagnostic_rows() -> list[bytes]:
         for row_index in range(0, 140, 10):
             set_dot(row_index, dot_index)
 
-    for dot_index in range(384, PRINT_WIDTH_DOTS, 8):
+    for dot_index in range(376, PRINT_WIDTH_DOTS, 8):
         for row_index in range(20, 120):
             set_dot(row_index, dot_index)
 
-    for dot_index in range(384, PRINT_WIDTH_DOTS):
+    for dot_index in range(376, PRINT_WIDTH_DOTS):
         set_dot(125, dot_index)
 
-    for dot_index in (385, 393, 401, 409, 417, 423):
+    for dot_index in (377, 379, 381, 383):
         for row_index in range(128, 136):
             set_dot(row_index, dot_index)
 
@@ -381,6 +410,6 @@ def build_diagnostic_rows() -> list[bytes]:
 
 
 def build_blank_rows() -> list[bytes]:
-    """Build a 424x140 raster containing no printed dots."""
+    """Build a 384x140 raster containing no printed dots."""
     blank = b"\x00" * RASTER_PAYLOAD_BYTES
     return [blank] * PRINT_HEIGHT_ROWS

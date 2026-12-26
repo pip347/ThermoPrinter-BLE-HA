@@ -61,7 +61,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await runtime.async_print_diagnostic_page()
 
     async def async_print_blank_page(call: ServiceCall) -> None:
-        """Print a zero-payload 424x140 blank page."""
+        """Print a zero-payload 384x140 blank page."""
         runtime = _get_runtime(hass, call)
         await runtime.async_print_blank_page()
 

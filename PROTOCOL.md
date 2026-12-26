@@ -283,6 +283,28 @@ The printer has also echoed start/end frames through FFE2:
 
 Do not treat every FFE2 `5A04` frame as completion. Completion uses `5A06`.
 
+### Text-print raster
+
+The local 292-row "Enter Text" capture establishes a separate text-print frame format:
+
+```text
+Start: 5A04012400006D0000000000
+End:   5A0401240100000000000000
+```
+
+Before START, the captured host writes the density sequence:
+
+```text
+5A0C05
+5A0C06
+5A0C06
+```
+
+The Home Assistant text button uses this 292-row format and renders 2x-scaled MSB-first 5x7
+ASCII glyphs. It keeps this sequence separate from 140-row synthetic/test replay pages. The
+density values are retained from capture evidence; their human-readable settings remain
+unresolved.
+
 ## Raster line frame
 
 A raster line is exactly 57 bytes:
@@ -331,7 +353,8 @@ The integration sends no more and no less than one payload per raster line.
 
 The synthetic tests established:
 
-- A 53-byte payload produces a 424-dot row in the tested raster layout.
+- A 53-byte protocol payload carries a 384-dot printable raster in the first 48 bytes.
+  The last five bytes represent 40 dots beyond the measured printable width and are cleared.
 - Byte `0xFF` is a printed/solid region.
 - Byte `0x00` is blank.
 - Payload bytes are interpreted left-to-right.
@@ -471,7 +494,7 @@ the captured official print job. Live tests did not establish that it improves t
 
 The integration exposes the test only through the Print blank density-test button and
 `thermo_printer_ble.print_blank_density_test` action. It sends `5A0C07` after the 0x5A0B
-handshake and before START, using an all-zero 424×140 raster. It does not add the density frame
+handshake and before START, using an all-zero 384×140 raster. It does not add the density frame
 to baseline print, text, test-page, diagnostic, blank-page, or capture-replay sequences.
 
 Blank density-test physical result: the all-zero raster still printed dense speckling across
@@ -514,12 +537,12 @@ For future debugging:
 
 ## Text rendering
 
-Text is rendered at 424×140 with uppercase 5×7 glyphs.
+Text is rendered in 384 dots by 292 rows with uppercase 2×-scaled 5×7 glyphs.
 
 Behavior:
 
 - Maximum 9 lines are retained.
-- Lines wrap at 424 dots.
+- Lines wrap at 384 dots.
 - Unsupported characters become `?`.
 - Lowercase ASCII is converted to uppercase.
 - Non-ASCII characters are replaced by `?`.
@@ -549,21 +572,21 @@ The reverse-engineered layout can be tested with:
 - Isolated adjacent-byte lanes
 - 140-row binary numbering
 - Combined border/cross/band/corner layout
-- Right-edge byte markers and 384-to-423-dot zone markers
+- Right-edge byte markers and 376-to-383-dot zone markers
 
 The `build_text_rows()` helper does not prove that all thermal printer models interpret raster
 data identically. Use a new GATT capture if visual output differs.
 
 The diagnostic raster is available from the Print diagnostic page button and
 `thermo_printer_ble.print_diagnostic_page` action. It marks the left and right edges, selected
-32-dot ruler positions, the 384-to-423-dot zone, and individual right-edge markers. It is intended
+32-dot ruler positions, the 376-to-383-dot zone, and individual right-edge markers. It is intended
 to distinguish payload defects from printer-head or thermal-artifact defects. The bundled
 captured raster remains unchanged so replay behavior can still be compared against the original
 capture.
 
 The latest physical diagnostic image showed broad speckling outside the isolated edge markers.
 The sparse pattern therefore did not isolate the problem to the original captured payload. A
-424×140 zero-payload blank page is available from the Print blank page button and
+384×140 zero-payload blank page is available from the Print blank page button and
 `thermo_printer_ble.print_blank_page` action. It should be used before changing raster width or
 adding denoising; speckles on the blank page would point to thermal, BLE transport, or printer
 behavior rather than the source bitmap bytes.
@@ -681,7 +704,7 @@ The next useful improvements are:
 6. Decode 0x5A05, 0x5A07, and 0x5A0C fields.
 7. Add a minimal one-line replay action.
 8. Compare Android, Windows, Raspberry Pi, and ESP32 transport behavior.
-9. Determine whether 424 dots is exactly 53 bytes or includes alignment behavior.
+9. Confirm whether the 384-dot printable width is the same for every printer firmware variant.
 10. Determine whether the 53-byte raster payload represents one or two physical lines.
 
 ## Non-goals

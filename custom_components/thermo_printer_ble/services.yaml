@@ -18,7 +18,7 @@ print_text:
 
 print_test_page:
   name: Print test page
-  description: Print a 424-dot by 140-row raster layout test.
+  description: Print a 384-dot by 140-row raster layout test.
   fields:
     entry_id:
       name: Config entry
@@ -29,7 +29,7 @@ print_test_page:
 
 print_diagnostic_page:
   name: Print diagnostic page
-  description: Print a 424-dot right-edge raster diagnostic pattern.
+  description: Print a 384-dot right-edge raster diagnostic pattern.
   fields:
     entry_id:
       name: Config entry
@@ -40,7 +40,7 @@ print_diagnostic_page:
 
 print_blank_page:
   name: Print blank page
-  description: Print a 424-dot by 140-row raster with no set dots.
+  description: Print a 384-dot by 140-row raster with no set dots.
   fields:
     entry_id:
       name: Config entry

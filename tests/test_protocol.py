@@ -69,6 +69,39 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(len(frame), 57)
         self.assertEqual(int.from_bytes(frame[1:3], "big"), 291)
 
+    def test_trailing_40_dots_are_clipped_from_payload(self) -> None:
+        payload = b"\xff" * 53
+        clipped = protocol.clip_raster_row(payload)
+        self.assertEqual(len(clipped), 53)
+        self.assertEqual(clipped[:48], b"\xff" * 48)
+        self.assertEqual(clipped[48:], b"\x00" * 5)
+
+    def test_text_raster_uses_292_rows_and_visible_glyphs(self) -> None:
+        rows = protocol.build_text_rows("HELLO")
+        self.assertEqual(len(rows), 292)
+        set_bits = sum(
+            byte.bit_count()
+            for row in rows
+            for byte in row
+        )
+        self.assertGreater(set_bits, 200)
+        self.assertTrue(any(rows[index] != b"\x00" * 53 for index in range(130, 155)))
+
+    def test_text_frames_match_captured_292_row_format(self) -> None:
+        const = sys.modules["custom_components.thermo_printer_ble.const"]
+        self.assertEqual(
+            const.TEXT_PRINT_START_FRAME.hex(),
+            "5a04012400006d0000000000",
+        )
+        self.assertEqual(
+            const.TEXT_PRINT_END_FRAME.hex(),
+            "5a0401240100000000000000",
+        )
+        self.assertEqual(
+            tuple(frame.hex() for frame in const.TEXT_PRINT_DENSITY_FRAMES),
+            ("5a0c05", "5a0c06", "5a0c06"),
+        )
+
     def test_bundled_capture_replays_140_rows(self) -> None:
         capture = (
             COMPONENT_ROOT

@@ -21,6 +21,9 @@ from .const import (
     CHAR_NOTIFY_UUID,
     CHAR_WRITE_UUID,
     DENSITY_TEST_FRAME,
+    TEXT_PRINT_DENSITY_FRAMES,
+    TEXT_PRINT_END_FRAME,
+    TEXT_PRINT_START_FRAME,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
@@ -33,6 +36,7 @@ from .protocol import (
     build_end_frame,
     build_start_frame,
     build_text_rows,
+    clip_raster_row,
     extract_capture_job,
 )
 
@@ -180,6 +184,7 @@ class ThermoPrinterRuntime:
         rows: list[bytes],
         line_delays: list[float] | None = None,
         density_frame: bytes | None = None,
+        density_frames: tuple[bytes, ...] | None = None,
         start_frame: bytes | None = None,
         end_frame: bytes | None = None,
     ) -> None:
@@ -188,8 +193,15 @@ class ThermoPrinterRuntime:
             raise ValueError("A print job must contain 1 to 65535 raster rows")
         if any(len(row) != 53 for row in rows):
             raise ValueError("Each raster row must contain 53 bytes")
-        if density_frame is not None and density_frame != DENSITY_TEST_FRAME:
-            raise ValueError("Unsupported density test frame")
+        rows = [clip_raster_row(row) for row in rows]
+        if density_frame is not None:
+            if density_frame != DENSITY_TEST_FRAME:
+                raise ValueError("Unsupported density test frame")
+            density_frames = (density_frame,)
+        if density_frames is not None:
+            for frame in density_frames:
+                if len(frame) != 3 or not frame.startswith(b"\x5A\x0C"):
+                    raise ValueError("Invalid printer density frame")
         if start_frame is None:
             start_frame = build_start_frame(len(rows))
         if end_frame is None:
@@ -245,12 +257,15 @@ class ThermoPrinterRuntime:
                     )
                     await asyncio.sleep(42.225)
 
-                if density_frame is not None:
-                    await client.write_gatt_char(
-                        CHAR_WRITE_UUID,
-                        density_frame,
-                        response=False,
-                    )
+                if density_frames is not None:
+                    for density_index, frame in enumerate(density_frames):
+                        await client.write_gatt_char(
+                            CHAR_WRITE_UUID,
+                            frame,
+                            response=False,
+                        )
+                        if density_index + 1 < len(density_frames):
+                            await asyncio.sleep(0.190)
 
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
@@ -297,14 +312,19 @@ class ThermoPrinterRuntime:
 
     async def async_print_text(self, text: str) -> None:
         """Render text and print it."""
-        await self.async_print_rows(build_text_rows(text))
+        await self.async_print_rows(
+            build_text_rows(text),
+            density_frames=TEXT_PRINT_DENSITY_FRAMES,
+            start_frame=TEXT_PRINT_START_FRAME,
+            end_frame=TEXT_PRINT_END_FRAME,
+        )
 
     async def async_print_stored_text(self) -> None:
         """Render and print the text currently set in Home Assistant."""
         await self.async_print_text(self._text_to_print)
 
     async def async_print_test_page(self) -> None:
-        """Print a synthetic 424x140 layout test page."""
+        """Print a synthetic 384x140 layout test page."""
         await self.async_print_rows(build_layout_test_rows())
 
     async def async_print_diagnostic_page(self) -> None:
@@ -312,7 +332,7 @@ class ThermoPrinterRuntime:
         await self.async_print_rows(build_diagnostic_rows())
 
     async def async_print_blank_page(self) -> None:
-        """Print a zero-payload 424x140 raster blank page."""
+        """Print a zero-payload 384x140 raster blank page."""
         await self.async_print_rows(build_blank_rows())
 
     async def async_print_blank_density_test(self) -> None:

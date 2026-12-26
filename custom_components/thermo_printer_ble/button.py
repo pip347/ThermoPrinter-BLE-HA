@@ -73,7 +73,7 @@ class ThermoPrinterPrintTextButton(ThermoPrinterBaseButton):
 
 
 class ThermoPrinterTestPageButton(ThermoPrinterBaseButton):
-    """Print a synthetic 424x140 test page."""
+    """Print a synthetic 384x140 test page."""
 
     _attr_name = "Print test page"
     _attr_icon = "mdi:file-document-outline"
@@ -133,7 +133,7 @@ class ThermoPrinterDiagnosticButton(ThermoPrinterBaseButton):
 
 
 class ThermoPrinterBlankButton(ThermoPrinterBaseButton):
-    """Print a 424x140 blank raster page."""
+    """Print a 384x140 blank raster page."""
 
     _attr_name = "Print blank page"
     _attr_icon = "mdi:crop-free"
