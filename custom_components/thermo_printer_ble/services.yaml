@@ -38,6 +38,17 @@ print_diagnostic_page:
       selector:
         text:
 
+print_blank_page:
+  name: Print blank page
+  description: Print a 424-dot by 140-row raster with no set dots.
+  fields:
+    entry_id:
+      name: Config entry
+      description: The Thermo Printer config entry.
+      required: true
+      selector:
+        text:
+
 replay_capture:
   name: Replay captured job
   description: Replay the bundled BTSnoop HCI captured print job.

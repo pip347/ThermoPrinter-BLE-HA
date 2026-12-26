@@ -25,6 +25,7 @@ async def async_setup_entry(
             ThermoPrinterDisconnectButton(entry, runtime),
             ThermoPrinterTestPageButton(entry, runtime),
             ThermoPrinterDiagnosticButton(entry, runtime),
+            ThermoPrinterBlankButton(entry, runtime),
             ThermoPrinterReplayButton(entry, runtime),
         ]
     )
@@ -107,6 +108,26 @@ class ThermoPrinterDiagnosticButton(ThermoPrinterBaseButton):
     async def async_press(self) -> None:
         """Print the edge-marked diagnostic raster."""
         await self._runtime.async_print_diagnostic_page()
+
+
+class ThermoPrinterBlankButton(ThermoPrinterBaseButton):
+    """Print a 424x140 blank raster page."""
+
+    _attr_name = "Print blank page"
+    _attr_icon = "mdi:crop-free"
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: ThermoPrinterRuntime,
+    ) -> None:
+        """Initialize the blank-page button."""
+        super().__init__(entry, runtime)
+        self._attr_unique_id = f"{entry.entry_id}_print_blank_page"
+
+    async def async_press(self) -> None:
+        """Print a raster containing no set dots."""
+        await self._runtime.async_print_blank_page()
 
 
 class ThermoPrinterConnectButton(ThermoPrinterBaseButton):

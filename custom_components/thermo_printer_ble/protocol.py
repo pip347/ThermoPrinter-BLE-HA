@@ -315,3 +315,9 @@ def build_diagnostic_rows() -> list[bytes]:
             set_dot(row_index, dot_index)
 
     return [bytes(row) for row in rows]
+
+
+def build_blank_rows() -> list[bytes]:
+    """Build a 424x140 raster containing no printed dots."""
+    blank = b"\x00" * RASTER_PAYLOAD_BYTES
+    return [blank] * PRINT_HEIGHT_ROWS

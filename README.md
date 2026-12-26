@@ -8,11 +8,13 @@ A Home Assistant custom integration for direct Bluetooth communication with a Th
 - Thermo Printer status sensor
 - Print test-page button
 - Print diagnostic-page button
+- Print blank-page button
 - Replay captured-job button
 - Connect and disconnect buttons
 - `thermo_printer_ble.print_text`
 - `thermo_printer_ble.print_test_page`
 - `thermo_printer_ble.print_diagnostic_page`
+- `thermo_printer_ble.print_blank_page`
 - `thermo_printer_ble.replay_capture`
 - 424-dot by 140-row raster support
 - Home Assistant native actions
@@ -76,6 +78,14 @@ Print the right-edge diagnostic page:
 
 ```yaml
 action: thermo_printer_ble.print_diagnostic_page
+data:
+  entry_id: "YOUR_CONFIG_ENTRY_ID"
+```
+
+Print a zero-payload blank page:
+
+```yaml
+action: thermo_printer_ble.print_blank_page
 data:
   entry_id: "YOUR_CONFIG_ENTRY_ID"
 ```

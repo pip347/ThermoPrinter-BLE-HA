@@ -521,6 +521,13 @@ to distinguish payload defects from printer-head or thermal-artifact defects. Th
 captured raster remains unchanged so replay behavior can still be compared against the original
 capture.
 
+The latest physical diagnostic image showed broad speckling outside the isolated edge markers.
+The sparse pattern therefore did not isolate the problem to the original captured payload. A
+424×140 zero-payload blank page is available from the Print blank page button and
+`thermo_printer_ble.print_blank_page` action. It should be used before changing raster width or
+adding denoising; speckles on the blank page would point to thermal, BLE transport, or printer
+behavior rather than the source bitmap bytes.
+
 ## Capturing a new printer job
 
 To capture a future print job:
