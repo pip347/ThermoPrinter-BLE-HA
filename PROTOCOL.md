@@ -679,6 +679,20 @@ No established protocol command is known to:
 Do not claim that a BLE frame can control charging or inactivity until the command and
 notification have been captured and reproduced.
 
+The integration therefore provides two opt-in availability controls:
+
+- **Auto-connect** retries BLE connection after setup or unexpected disconnect.
+- **Keep printer awake** writes one zero-payload 100-byte line frame every four
+  minutes while the GATT session is connected.
+
+The keepalive frame is `55 0000` followed by 96 zero bytes and `00`. It is not a
+complete print job and sends no START or END frame. It is an experimental BLE
+activity mechanism, not a confirmed way to disable the printer's hardware timeout.
+It does not alter charging behavior and may not prevent an immediate charging
+disconnect.
+
+Both switches are disabled by default and persist in the config-entry options.
+
 ## Implementation cautions
 
 - Keep a single active GATT connection for the print job.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added persistent Auto-connect and experimental Keep printer awake switches.
+  Auto-connect retries the printer connection after entry setup and unexpected
+  disconnection. Keep printer awake writes one zero-payload 100-byte line frame
+  every four minutes and does not start or end a print job.
+- Documented that charging can disconnect BLE immediately and that no established
+  protocol command is known to disable inactivity power-off or control charging.
 - Fixed long prints stopping partway (around text line 14): the integration now resends
   line frames when the printer asks with `5A05`, and stops sending while it reports `5A08`.
 - Latched printer `5A07` backpressure notifications so later status updates cannot lose

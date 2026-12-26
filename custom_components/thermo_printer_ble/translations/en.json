@@ -22,5 +22,15 @@
     "entry_not_found": {
       "message": "The Thermo Printer config entry does not exist."
     }
+  },
+  "entity": {
+    "switch": {
+      "autoconnect": {
+        "name": "Auto-connect"
+      },
+      "keepalive": {
+        "name": "Keep printer awake"
+      }
+    }
   }
 }

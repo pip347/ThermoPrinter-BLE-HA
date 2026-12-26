@@ -60,6 +60,11 @@ def build_line_frame(line_number: int, data: bytes) -> bytes:
     return b"\x55" + line_number.to_bytes(2, "big") + data + b"\x00"
 
 
+def build_keepalive_frame() -> bytes:
+    """Build one zero-payload line frame for opt-in BLE keepalive."""
+    return build_line_frame(0, bytes(LINE_DATA_BYTES))
+
+
 def build_job(rows: list[bytes]) -> tuple[bytes, list[bytes], bytes]:
     """Build the start, line, and end frames for a list of 48-byte dot rows."""
     if any(len(row) != RASTER_ROW_BYTES for row in rows):

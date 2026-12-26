@@ -127,6 +127,13 @@ class ProtocolFrameTests(unittest.TestCase):
             lines[1], b"\x55\x00\x01" + b"\x01" * 48 + b"\x00" * 49
         )
 
+    def test_keepalive_frame_is_one_zero_payload_line(self) -> None:
+        frame = protocol.build_keepalive_frame()
+        self.assertEqual(len(frame), 100)
+        self.assertEqual(frame[:3], b"\x55\x00\x00")
+        self.assertEqual(frame[3:99], bytes(96))
+        self.assertEqual(frame[-1:], b"\x00")
+
     def test_rebuilt_job_matches_app_capture(self) -> None:
         captures = [(COMPONENT_ROOT / "captures" / "btsnoop_hci.log", 0)]
         local = REPOSITORY_ROOT / "captures" / "btsnoop_hci.log"
@@ -340,6 +347,121 @@ class CoordinatorBackpressureTests(unittest.TestCase):
 
         self.assertTrue(runtime._take_pause_request())
         self.assertFalse(runtime._take_pause_request())
+
+
+class CoordinatorKeepaliveTests(unittest.TestCase):
+    """Verify opt-in keepalive writes use the zero-payload frame."""
+
+    def test_keepalive_writes_one_line_frame_when_enabled(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        class FakePrinter:
+            is_connected = True
+
+            def __init__(self) -> None:
+                self.writes = []
+
+            async def start_notify(self, *_args) -> None:
+                pass
+
+            async def write_gatt_char(
+                self,
+                _uuid,
+                data: bytes,
+                response: bool,
+            ) -> None:
+                self.writes.append((data, response))
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+            keepalive=True,
+        )
+        printer = FakePrinter()
+        runtime._client = printer
+
+        asyncio.run(runtime.async_send_keepalive())
+
+        self.assertEqual(len(printer.writes), 1)
+        frame, response = printer.writes[0]
+        self.assertFalse(response)
+        self.assertEqual(frame, protocol.build_keepalive_frame())
+
+    def test_keepalive_does_nothing_when_disabled(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+            keepalive=False,
+        )
+        asyncio.run(runtime.async_send_keepalive())
+        self.assertIsNone(runtime._client)
+
+
+class CoordinatorAutoConnectTests(unittest.TestCase):
+    """Verify persisted auto-connect mode is started and suppressed safely."""
+
+    def test_autoconnect_loop_is_created_immediately_when_enabled(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+            autoconnect=True,
+        )
+
+        created = []
+
+        def fake_create_task(coroutine):
+            created.append(coroutine)
+            coroutine.close()
+            return mock.Mock(done=lambda: True)
+
+        runtime._create_task = fake_create_task
+        runtime.async_start_background_tasks()
+
+        self.assertEqual(len(created), 1)
+        self.assertIsNotNone(runtime._auto_connect_task)
+
+    def test_manual_disconnect_suppresses_reconnect_callback(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+            autoconnect=True,
+        )
+        runtime._auto_reconnect_suppressed = True
+
+        with mock.patch.object(runtime, "_start_auto_connect_loop") as start:
+            runtime._disconnected_callback(mock.Mock())
+
+        start.assert_not_called()
 
 
 class FakePrinter:
