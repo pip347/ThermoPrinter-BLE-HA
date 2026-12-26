@@ -4,3 +4,4 @@ __pycache__/
 .env*
 .mcp.json
 secrets.yaml
+ThermoPrinter-BLE-HA.code-workspace
