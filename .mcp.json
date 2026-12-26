@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "homeassistant": {
-      "type": "http",
-      "url": "http://homeassistant.local:8123/api/mcp",
-      "tools": ["*"]
-    }
-  }
-}

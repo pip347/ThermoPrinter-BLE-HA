@@ -73,7 +73,7 @@ class ThermoPrinterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_ADDRESS, default=DEFAULT_ADDRESS): str,
+                    vol.Required(CONF_ADDRESS): str,
                     vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
                 }
             ),

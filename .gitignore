@@ -1,4 +1,6 @@
-*.pyc
 __pycache__/
-captures/
+*.py[cod]
+.DS_Store
+.env*
 .mcp.json
+secrets.yaml

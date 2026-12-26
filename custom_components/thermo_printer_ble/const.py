@@ -5,7 +5,7 @@ DOMAIN = "thermo_printer_ble"
 CONF_ADDRESS = "address"
 CONF_NAME = "name"
 
-DEFAULT_ADDRESS = "26:08:13:00:7C:16"
+DEFAULT_ADDRESS = ""
 DEFAULT_NAME = "Thermo Printer"
 
 SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb"
