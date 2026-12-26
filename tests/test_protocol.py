@@ -43,6 +43,53 @@ def _load_protocol_module():
 protocol = _load_protocol_module()
 
 
+def _load_coordinator_module():
+    bleak_module = types.ModuleType("bleak")
+    bleak_module.BleakClient = type("BleakClient", (), {})
+    bleak_backend_module = types.ModuleType("bleak.backends")
+    bleak_device_module = types.ModuleType("bleak.backends.device")
+    bleak_device_module.BLEDevice = type("BLEDevice", (), {})
+    bleak_retry_module = types.ModuleType("bleak_retry_connector")
+    bleak_retry_module.BleakClientWithServiceCache = type(
+        "BleakClientWithServiceCache",
+        (),
+        {},
+    )
+    bleak_retry_module.establish_connection = lambda *args, **kwargs: None
+
+    homeassistant_module = types.ModuleType("homeassistant")
+    homeassistant_components_module = types.ModuleType("homeassistant.components")
+    homeassistant_bluetooth_module = types.ModuleType(
+        "homeassistant.components.bluetooth"
+    )
+    homeassistant_bluetooth_module.async_ble_device_from_address = (
+        lambda *args, **kwargs: None
+    )
+    homeassistant_core_module = types.ModuleType("homeassistant.core")
+    homeassistant_core_module.HomeAssistant = type("HomeAssistant", (), {})
+
+    sys.modules["bleak"] = bleak_module
+    sys.modules["bleak.backends"] = bleak_backend_module
+    sys.modules["bleak.backends.device"] = bleak_device_module
+    sys.modules["bleak_retry_connector"] = bleak_retry_module
+    sys.modules["homeassistant"] = homeassistant_module
+    sys.modules["homeassistant.components"] = homeassistant_components_module
+    sys.modules["homeassistant.components.bluetooth"] = homeassistant_bluetooth_module
+    sys.modules["homeassistant.core"] = homeassistant_core_module
+
+    coordinator_spec = importlib.util.spec_from_file_location(
+        "custom_components.thermo_printer_ble.coordinator",
+        COMPONENT_ROOT / "coordinator.py",
+    )
+    coordinator_module = importlib.util.module_from_spec(coordinator_spec)
+    sys.modules[coordinator_spec.name] = coordinator_module
+    coordinator_spec.loader.exec_module(coordinator_module)
+    return coordinator_module
+
+
+coordinator = _load_coordinator_module()
+
+
 class ProtocolFrameTests(unittest.TestCase):
     """Verify dynamic print-frame and captured-replay behavior."""
 
@@ -224,6 +271,16 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertGreater(len(title), 56)
         self.assertGreater(len(body), 50)
 
+    def test_long_layout_builds_every_line_into_dynamic_frames(self) -> None:
+        text = "\n".join(f"Řádek {index}" for index in range(1, 21))
+        rows = protocol.build_layout_rows([{"text": text, "size": "body"}])
+        start, line_frames, end = protocol.build_job(rows)
+
+        self.assertGreater(len(rows), 440)
+        self.assertEqual(int.from_bytes(start[2:4], "big"), len(line_frames))
+        self.assertEqual(int.from_bytes(end[2:4], "big"), len(line_frames))
+        self.assertEqual(len(line_frames), (len(rows) + 1) // 2)
+
     def test_bundled_capture_replays_140_rows(self) -> None:
         capture = (
             COMPONENT_ROOT
@@ -257,6 +314,30 @@ class ProtocolFrameTests(unittest.TestCase):
                 self.assertEqual(int.from_bytes(end[2:4], "big"), expected_height)
                 self.assertEqual(len(rows), expected_height)
                 self.assertEqual(len(delays), expected_height)
+
+
+class CoordinatorBackpressureTests(unittest.TestCase):
+    """Verify that printer pause notifications survive status updates."""
+
+    def test_pause_notification_is_latched_until_consumed(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+        )
+
+        runtime._notification_handler(None, bytearray.fromhex("5A07"))
+        runtime._notification_handler(None, bytearray.fromhex("5A02"))
+
+        self.assertTrue(runtime._take_pause_request())
+        self.assertFalse(runtime._take_pause_request())
 
 
 if __name__ == "__main__":

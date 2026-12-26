@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Latched printer `5A07` backpressure notifications so later status updates cannot lose
+  a required pause before the next raster line. This prevents long print jobs from
+  truncating the final part of the line and improves dynamic text reliability.
 - Added config-entry selectors to Thermo Printer action fields for easier automation setup.
 - Replaced generated/alternate glyph sets with the supplied ThermoSlab BDF fonts.
 - Added native Title and Body fonts: ThermoSlab Bold 12x24 and ThermoSlab Regular 10x20.

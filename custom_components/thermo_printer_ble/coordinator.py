@@ -22,6 +22,7 @@ from .const import (
     CHAR_WRITE_UUID,
     DENSITY_TEST_FRAME,
     LINE_INTERVAL_SECONDS,
+    LINE_PAUSE_SECONDS,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
@@ -59,6 +60,7 @@ class ThermoPrinterRuntime:
         self._notification_text = ""
         self._notification_event = asyncio.Event()
         self._notify_started = False
+        self._pause_requested = False
         self._status_listeners: list[Callable[[str], None]] = []
         self._text_to_print = ""
 
@@ -90,10 +92,21 @@ class ThermoPrinterRuntime:
     def _notification_handler(self, _characteristic: object, data: bytearray) -> None:
         """Handle FFE2 status notifications."""
         status = bytes(data).hex().upper()
+        if status.startswith("5A07"):
+            self._pause_requested = True
         self._notification_text = status
         self._notification_event.set()
         self.hass.loop.call_soon_threadsafe(self._publish_status, status)
         _LOGGER.debug("FFE2 notification: %s", status)
+
+    def _take_pause_request(self) -> bool:
+        """Consume a latched printer backpressure pause notification."""
+        if not self._pause_requested:
+            return False
+        self._pause_requested = False
+        if self._notification_text.startswith("5A07"):
+            self._notification_text = ""
+        return True
 
     async def _ensure_connection(self) -> BleakClient:
         """Get or establish a robust BLE connection."""
@@ -207,6 +220,7 @@ class ThermoPrinterRuntime:
                 )
                 self._notify_started = True
             self._notification_text = ""
+            self._pause_requested = False
             self._publish_status("BUSY")
 
             try:
@@ -256,9 +270,12 @@ class ThermoPrinterRuntime:
                 loop = asyncio.get_running_loop()
                 next_write = loop.time()
                 for index, line_frame in enumerate(line_frames):
-                    if self._notification_text.startswith("5A07"):
-                        await asyncio.sleep(0.590)
-                        self._notification_text = ""
+                    if self._take_pause_request():
+                        _LOGGER.debug(
+                            "Printer requested a backpressure pause at line %d",
+                            index,
+                        )
+                        await asyncio.sleep(LINE_PAUSE_SECONDS)
                         next_write = loop.time()
 
                     await client.write_gatt_char(
