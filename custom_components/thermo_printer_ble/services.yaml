@@ -1,0 +1,39 @@
+print_text:
+  name: Print text
+  description: Render ASCII text and print it on the Thermo Printer.
+  fields:
+    entry_id:
+      name: Config entry
+      description: The Thermo Printer config entry.
+      required: true
+      selector:
+        text:
+    text:
+      name: Text
+      description: Text to print.
+      required: true
+      selector:
+        text:
+          multiline: true
+
+print_test_page:
+  name: Print test page
+  description: Print a 424-dot by 140-row raster layout test.
+  fields:
+    entry_id:
+      name: Config entry
+      description: The Thermo Printer config entry.
+      required: true
+      selector:
+        text:
+
+replay_capture:
+  name: Replay captured job
+  description: Replay the bundled BTSnoop HCI captured print job.
+  fields:
+    entry_id:
+      name: Config entry
+      description: The Thermo Printer config entry.
+      required: true
+      selector:
+        text:

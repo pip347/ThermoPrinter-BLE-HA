@@ -1,0 +1,18 @@
+{
+  "domain": "thermo_printer_ble",
+  "name": "Thermo Printer BLE",
+  "codeowners": ["@pip347"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/pip347/ThermoPrinter-BLE",
+  "iot_class": "local_push",
+  "bluetooth": [
+    {
+      "local_name": "Thermo Printer"
+    }
+  ],
+  "requirements": [
+    "bleak-retry-connector==4.7.1"
+  ],
+  "version": "0.1.0"
+}

@@ -20,7 +20,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/pip347/ThermoPrinter-BLE
-      ref: 71bf820b736410b6287c10c777eb94015e1d63c2
+      ref: 1cb77ff1fa2b2179e572f33dbe20117765f8e96c
     refresh: 1h
     components:
       - thermo_printer

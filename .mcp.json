@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "esphome": {
+    "homeassistant": {
       "type": "http",
-      "url": "http://homeassistant.local:8123/api/mcp/mcp-5c53de3b_esphome",
+      "url": "http://homeassistant.local:8123/api/mcp",
       "tools": ["*"]
     }
   }

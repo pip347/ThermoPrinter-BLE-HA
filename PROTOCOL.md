@@ -10,6 +10,7 @@ Evidence sources:
 - Live ESC/POS transmission test.
 - Windows replay with Bleak.
 - Android `btsnoop_hci.log` capture from an official app print.
+- A Home Assistant custom integration implementation for direct RPi Bleak/Bluetooth use.
 
 The capture is stored locally at `captures/btsnoop_hci.log`.
 
@@ -247,6 +248,28 @@ The replay script in [BTTest.py](BTTest.py):
 
 The script restores the captured frame bytes byte-for-byte and does not regenerate bitmap data.
 
+## Home Assistant custom integration implementation
+
+The custom integration is in
+[custom_components/thermo_printer_ble](custom_components/thermo_printer_ble). It reuses the
+established protocol constants and frame format:
+
+- FFE0 service UUID discovery
+- FFE1 write characteristic UUID `0000ffe1-0000-1000-8000-00805f9b34fb`
+- FFE2 notify characteristic UUID `0000ffe2-0000-1000-8000-00805f9b34fb`
+- 12-byte init, `0x5A0A`, `0x5A0B`, start, and end frames
+- 57-byte raster frame format
+- 53-byte payload, 424-dot MSB-first raster assumption
+- 140-row delivery
+- `0x5A07` pause handling
+- `0x5A06` completion handling
+- 30-second completion timeout
+- 42.225-second captured B-to-START fallback when notifications are unavailable
+
+The integration has a local status sensor and three actions: text, synthetic test page, and
+bundled captured replay. It has been syntax-compiled and frame/raster/capture-tested locally.
+It has not been installed or used to print from the target Raspberry Pi.
+
 ## Validation results
 
 | Test | Result |
@@ -298,6 +321,8 @@ The script restores the captured frame bytes byte-for-byte and does not regenera
 | ESP32 slowed raw raster | 50 ms line pacing; INIT/0x5A0A/0x5A0B/START/line 0/line 139 returned `ESP_OK`; no FFE2 status or physical paper emission was confirmed |
 | ESP32 MTU/CCCD retest | Local/requested MTU reached 128; direct FFE2 registration and CCCD `0x0027` write returned `ESP_OK`; no FFE2 status notification or confirmed paper output was observed |
 | Windows protocol isolation replay | Received `5A01`, `5A0A`, `5A0B`, `5A02`, and `5A06008C0100000000000000` from the same printer; ESP rerun timed out waiting for `5A06` |
+| Home Assistant custom integration build | 22 Python frame, raster, capture, and integration metadata tests passed; RPi physical print test is pending |
+| Live Home Assistant installation | 2026-12-26: `/config/custom_components/thermo_printer_ble` was installed through the File editor, config entry `thermo_printer_ble:RZWZ` reached `loaded`, status and two button entities plus three print actions were available; status remained `UNKNOWN` before a print-triggered BLE connection |
 
 The first `python .\BTTest.py bitmap-byte-ruler` launch missed the printer with
 `BleakDeviceNotFoundError`. A 20-second rediscovery found `26:08:13:00:7C:16`; the retried print
@@ -490,10 +515,19 @@ Not verified:
 6. Whether ESP32/ESP-IDF reproduces Android MTU/raster fidelity or the same Windows replay distortion.
 7. Whether the 5-minute inactivity power-off can be disabled or reset by a supported setting or protocol mechanism.
 8. Whether the printer can remain powered and BLE-connected while charging; whether this is a firmware, power-path, or BLE behavior is unresolved.
+9. Whether the Raspberry Pi OS Bluetooth adapter reproduces Windows/Bleak output, notification reception, MTU behavior, and exact captured timing.
 
 ## Recommended next platform
 
-Test the same captured job on an ESP32 using ESPHome/ESP-IDF:
+Test the same captured job on the Raspberry Pi through the custom integration first:
+
+- Install the custom integration under `/config/custom_components/`.
+- Ensure the printer is reachable from the RPi Bluetooth adapter.
+- Use `thermo_printer_ble.replay_capture`.
+- Record RPi MTU negotiation, every FFE2 notification, write failures, and paper movement.
+- Compare RPi line timing and output with the verified Windows/Bleak replay.
+
+ESP32 remains a fallback isolation platform:
 
 - Direct `ble_client` connection.
 - `0xFFE1` write characteristic.

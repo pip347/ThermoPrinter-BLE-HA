@@ -53,6 +53,7 @@ The protocol reference is in [PROTOCOL.md](PROTOCOL.md). The executable investig
 | Minimal ESPHome probe | Added BLE auto-connect and a “Thermo Printer Print Captured Line” button/API action that sends only exact captured line 20 |
 | Live one-line ESP32 result | BLE auto-connect reconnected to ESTABLISHED; exact captured line 20 was sent with status 0 after INIT/A/B/START and END reached DONE, but no FFE2 notify frame or paper was emitted |
 | Exact 140-line replay implementation | Added ESP32 replay of all 140 captured raster payloads and captured per-line timing; no live physical result yet |
+| Home Assistant custom integration | Added local Bluetooth config flow, status sensor, print buttons, text/test/capture actions, and bundled BTSnoop replay; physical RPi replay remains to be performed |
 | External-component header packaging | ESPHome did not copy the generated `.inc` file; the exact raster data was converted to `captured_raster.h` so it is included in the external-component bundle |
 | CCCD callback fix | Added explicit `ESP_GATTC_WRITE_DESCR_EVT` handling and a 100 ms delayed fallback CCCD write for FFE2 handle 0x0026/descriptor 0x0027 |
 | Handshake repeat fix | Live exact replay repeatedly logged INIT/A/B three times because notifications were unavailable; fallback now sends one INIT, then advances once to A, B, and START |
@@ -306,6 +307,67 @@ that every remaining captured payload byte is reconstructed correctly.
 
 ## Home Assistant and ESP32/ESPHome
 
+### Home Assistant custom integration
+
+A direct-RPi custom integration is implemented in
+[custom_components/thermo_printer_ble](custom_components/thermo_printer_ble).
+
+It provides:
+
+- Bluetooth discovery and manual setup for `26:08:13:00:7C:16`
+- A Thermo Printer status sensor
+- `Print test page` and `Replay captured job` buttons
+- `thermo_printer_ble.print_text`
+- `thermo_printer_ble.print_test_page`
+- `thermo_printer_ble.replay_capture`
+- A robust Bleak connection with automatic retry and GATT service caching
+- FFE2 notification subscription and status reporting
+- The established init, `0x5A0A`, `0x5A0B`, start, 140-row, completion, and end sequence
+
+To install it on Home Assistant OS:
+
+1. Copy [custom_components/thermo_printer_ble](custom_components/thermo_printer_ble) into
+   `/config/custom_components/`.
+2. Restart Home Assistant.
+3. Open **Settings > Devices & services > Add integration**.
+4. Search for **Thermo Printer BLE** or use Bluetooth discovery.
+5. Confirm the printer address.
+
+Example text action:
+
+```yaml
+action: thermo_printer_ble.print_text
+data:
+  entry_id: "YOUR_CONFIG_ENTRY_ID"
+  text: "Hello Thermo Printer"
+```
+
+The text renderer supports up to nine 424-dot raster lines using an uppercase 5x7 bitmap font.
+The captured replay uses the bundled BTSnoop file under
+[captures/btsnoop_hci.log](custom_components/thermo_printer_ble/captures/btsnoop_hci.log).
+
+Local validation: `python -m unittest -v test_BTTest.py test_home_assistant_integration.py`
+passes 22 frame, raster, capture, and integration metadata tests.
+
+Live Home Assistant verification on 2026-12-26:
+
+- The custom integration files are installed at
+  `/config/custom_components/thermo_printer_ble`.
+- The package was discovered after a Home Assistant Core restart.
+- Config entry `thermo_printer_ble:RZWZ` was created for
+  `26:08:13:00:7C:16` and is loaded.
+- `sensor.thermo_printer_status` is available.
+- `button.thermo_printer_print_test_page` is available.
+- `button.thermo_printer_replay_captured_job` is available.
+- `thermo_printer_ble.print_text`,
+  `thermo_printer_ble.print_test_page`, and
+  `thermo_printer_ble.replay_capture` are registered actions.
+- Initial status is `UNKNOWN`; a BLE connection is established only when a print action runs.
+
+Physical printing from the target Raspberry Pi remains unverified. Windows Bleak replay is the
+only configuration currently confirmed to print/move paper; RPi Bluetooth reachability, MTU,
+notifications, and final visual output remain validation steps.
+
 A dedicated ESP32 is a suitable next debug platform.
 
 The ESP32 should use ESPHome direct `ble_client` support, not only `bluetooth_proxy`:
@@ -325,11 +387,13 @@ For this printer, ESP-IDF is preferable over Arduino for BLE stability. The ESP3
 The configured Home Assistant ESPHome MCP endpoint is:
 
 ```text
-http://homeassistant.local:8123/api/mcp/mcp-5c53de3b_esphome
+http://homeassistant.local:8123/api/mcp
 ```
 
 It is declared in the workspace [.mcp.json](.mcp.json). An unauthenticated initialize probe
-returned `401 Unauthorized` with a Bearer OAuth resource metadata URL. The endpoint advertises
+returned `401 Unauthorized`. On 2026-12-26, a direct MCP `initialize` POST to
+`http://homeassistant.local:8123/api/mcp` returned the same `401: Unauthorized` result.
+The endpoint advertises
 authorization-code, refresh-token, and PKCE OAuth support, so VS Code MCP should use its
 `Authenticate` flow rather than embedding a Home Assistant token in the repository.
 

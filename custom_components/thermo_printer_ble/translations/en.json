@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "confirm": {
+        "title": "Add Thermo Printer",
+        "description": "Add {name} at {address}?"
+      },
+      "user": {
+        "title": "Thermo Printer BLE",
+        "description": "Enter the printer Bluetooth address.",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This Thermo Printer is already configured."
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "The Thermo Printer config entry does not exist."
+    }
+  }
+}
