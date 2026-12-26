@@ -22,16 +22,14 @@ This protocol is reverse engineered and was tested specifically on the Tronic Mi
 - `thermo_printer_ble.print_blank_page`
 - `thermo_printer_ble.print_blank_density_test`
 - `thermo_printer_ble.replay_capture`
-- 384-dot printable raster width in 53-byte protocol payload rows
+- 384-dot wide raster (48 bytes per row)
 - Home Assistant native actions
 
 Enter text in the **Text to print** entity, then press **Print text**. The text entity restores
 its previously entered value across integration reloads.
 
-Text printing uses a 292-row, 384-dot printable raster with 2x-scaled 5x7 glyphs. It sends the captured
-text-job density sequence (`5A0C05`, `5A0C06`, `5A0C06`) and the corresponding 292-row start/end
-frames. These values match the captured Enter Text app print and are separate from the 140-row
-diagnostic, blank, and replay pages.
+The paper length follows the text. Each line holds up to 16 characters and longer text wraps.
+Printing uses the density currently set on the printer.
 
 ## Installation
 
@@ -125,9 +123,7 @@ data:
 The printer protocol is based on reverse-engineered proprietary BLE frames. It is not an
 official Thermo Printer API and may not work consistently across printer variants or adapters.
 
-The text renderer supports uppercase ASCII text with a 384-dot-wide, 292-row text raster.
-The printer protocol still carries 53-byte rows; the final five bytes represent 40 dots beyond
-the measured 384-dot printable width and are cleared before transmission.
+The text renderer supports uppercase ASCII text on a 384-dot-wide raster.
 
 ## Protocol documentation
 

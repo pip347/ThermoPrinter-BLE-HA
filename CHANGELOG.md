@@ -2,21 +2,20 @@
 
 ## Unreleased
 
-- Fixed text printing to use the captured 292-row text format:
-  - 2x-scaled, MSB-first 5x7 glyph rendering.
-  - Captured text start/end frames: `5A04012400006D0000000000` and `5A0401240100000000000000`.
-  - Captured text density sequence: `5A0C05`, `5A0C06`, `5A0C06`.
-  - A visible raster check confirms text glyph bytes are present before BLE transmission.
-- Fixed start and end framing to encode the actual raster height instead of always using 140 rows.
-- Updated capture extraction to isolate complete jobs and replay exact start/end frames.
+- Fixed line frames to match the app: a 48-byte row (384 dots) followed by the first 6 bytes of
+  the next row, with no trailing `00`. Replay now sends the captured frames unmodified.
+- Changed line pacing from 50 ms to 10 ms, close to the app's average. The slow pacing is the
+  suspected cause of the print noise; this still needs physical confirmation.
+- Fixed long text printouts: the raster is now sized to the text instead of always 292 rows.
+  Glyphs are scaled 4x horizontally and 2x vertically because a row prints two dots tall.
+- Text printing no longer sends `5A0C` density commands, so it keeps the printer's setting.
+- The start-frame byte 6 is now the largest dot count of any row (capped at 255) instead of `FF`.
+- Updated capture extraction to isolate complete jobs.
 - Added a native Text-to-print entity and Print text button; restored text is preserved across reloads.
-- Added dynamic raster-row validation and line-frame support beyond the 140-row baseline.
 - Added native Connect and Disconnect buttons.
 - Added a Print diagnostic page button and `thermo_printer_ble.print_diagnostic_page` action.
 - Added a 384-dot edge-marked raster diagnostic pattern for investigating right-edge noise.
 - Added a 384x140 zero-payload blank-page test.
-- Corrected the printable raster width to 384 dots. The 53-byte protocol payload remains
-  unchanged, but bytes beyond the first 48 bytes are clipped from every print payload.
 - Added an isolated blank-page density test that sends `5A0C07` after the handshake and
   before START, while leaving the baseline and capture replay sequences unchanged.
 - Recorded that the latest diagnostic print showed broad speckling beyond the isolated edge

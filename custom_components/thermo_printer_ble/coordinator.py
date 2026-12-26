@@ -21,22 +21,17 @@ from .const import (
     CHAR_NOTIFY_UUID,
     CHAR_WRITE_UUID,
     DENSITY_TEST_FRAME,
-    TEXT_PRINT_DENSITY_FRAMES,
-    TEXT_PRINT_END_FRAME,
-    TEXT_PRINT_START_FRAME,
+    LINE_INTERVAL_SECONDS,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
     HANDSHAKE_B_FRAME,
     INIT_FRAME,
-    build_line_frame,
     build_layout_test_rows,
     build_diagnostic_rows,
     build_blank_rows,
-    build_end_frame,
-    build_start_frame,
+    build_job,
     build_text_rows,
-    clip_raster_row,
     extract_capture_job,
 )
 
@@ -182,39 +177,26 @@ class ThermoPrinterRuntime:
     async def async_print_rows(
         self,
         rows: list[bytes],
+        density_frame: bytes | None = None,
+    ) -> None:
+        """Frame 48-byte raster rows and print them."""
+        start_frame, line_frames, end_frame = build_job(rows)
+        await self._async_send_job(
+            start_frame,
+            line_frames,
+            end_frame,
+            density_frame=density_frame,
+        )
+
+    async def _async_send_job(
+        self,
+        start_frame: bytes,
+        line_frames: list[bytes],
+        end_frame: bytes,
         line_delays: list[float] | None = None,
         density_frame: bytes | None = None,
-        density_frames: tuple[bytes, ...] | None = None,
-        start_frame: bytes | None = None,
-        end_frame: bytes | None = None,
     ) -> None:
-        """Run the established print handshake and send a raster job."""
-        if not 0 < len(rows) <= 0xFFFF:
-            raise ValueError("A print job must contain 1 to 65535 raster rows")
-        if any(len(row) != 53 for row in rows):
-            raise ValueError("Each raster row must contain 53 bytes")
-        rows = [clip_raster_row(row) for row in rows]
-        if density_frame is not None:
-            if density_frame != DENSITY_TEST_FRAME:
-                raise ValueError("Unsupported density test frame")
-            density_frames = (density_frame,)
-        if density_frames is not None:
-            for frame in density_frames:
-                if len(frame) != 3 or not frame.startswith(b"\x5A\x0C"):
-                    raise ValueError("Invalid printer density frame")
-        if start_frame is None:
-            start_frame = build_start_frame(len(rows))
-        if end_frame is None:
-            end_frame = build_end_frame(len(rows))
-        if len(start_frame) != 12 or not start_frame.startswith(b"\x5A\x04"):
-            raise ValueError("Invalid printer start frame")
-        if len(end_frame) != 12 or not end_frame.startswith(b"\x5A\x04"):
-            raise ValueError("Invalid printer end frame")
-        if int.from_bytes(start_frame[2:4], "big") != len(rows):
-            raise ValueError("Start-frame raster height does not match the raster")
-        if int.from_bytes(end_frame[2:4], "big") != len(rows):
-            raise ValueError("End-frame raster height does not match the raster")
-
+        """Run the established print handshake and send a framed job."""
         async with self._lock:
             client = await self._ensure_connection()
             if not self._notify_started:
@@ -257,15 +239,12 @@ class ThermoPrinterRuntime:
                     )
                     await asyncio.sleep(42.225)
 
-                if density_frames is not None:
-                    for density_index, frame in enumerate(density_frames):
-                        await client.write_gatt_char(
-                            CHAR_WRITE_UUID,
-                            frame,
-                            response=False,
-                        )
-                        if density_index + 1 < len(density_frames):
-                            await asyncio.sleep(0.190)
+                if density_frame is not None:
+                    await client.write_gatt_char(
+                        CHAR_WRITE_UUID,
+                        density_frame,
+                        response=False,
+                    )
 
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
@@ -273,14 +252,17 @@ class ThermoPrinterRuntime:
                     response=False,
                 )
 
-                for index, payload in enumerate(rows):
+                loop = asyncio.get_running_loop()
+                next_write = loop.time()
+                for index, line_frame in enumerate(line_frames):
                     if self._notification_text.startswith("5A07"):
                         await asyncio.sleep(0.590)
                         self._notification_text = ""
+                        next_write = loop.time()
 
                     await client.write_gatt_char(
                         CHAR_WRITE_UUID,
-                        build_line_frame(index, payload),
+                        line_frame,
                         response=False,
                     )
 
@@ -288,7 +270,9 @@ class ThermoPrinterRuntime:
                         if index + 1 < len(line_delays):
                             await asyncio.sleep(line_delays[index + 1])
                     else:
-                        await asyncio.sleep(0.050)
+                        # Deadline pacing keeps slow BLE writes from adding up.
+                        next_write += LINE_INTERVAL_SECONDS
+                        await asyncio.sleep(max(0.0, next_write - loop.time()))
 
                 completion_received = await self._wait_for_notification("5A06", 30.0)
                 await client.write_gatt_char(
@@ -312,12 +296,7 @@ class ThermoPrinterRuntime:
 
     async def async_print_text(self, text: str) -> None:
         """Render text and print it."""
-        await self.async_print_rows(
-            build_text_rows(text),
-            density_frames=TEXT_PRINT_DENSITY_FRAMES,
-            start_frame=TEXT_PRINT_START_FRAME,
-            end_frame=TEXT_PRINT_END_FRAME,
-        )
+        await self.async_print_rows(build_text_rows(text))
 
     async def async_print_stored_text(self) -> None:
         """Render and print the text currently set in Home Assistant."""
@@ -359,10 +338,9 @@ class ThermoPrinterRuntime:
             end,
             line_delays,
         ) = extract_capture_job(capture_path)
-        rows = [packet[3:56] for packet in line_packets]
-        await self.async_print_rows(
-            rows,
+        await self._async_send_job(
+            start,
+            line_packets,
+            end,
             line_delays=line_delays,
-            start_frame=start,
-            end_frame=end,
         )

@@ -6,11 +6,10 @@ import struct
 from pathlib import Path
 
 from .const import (
+    LINE_OVERLAP_BYTES,
     PRINT_HEIGHT_ROWS,
     PRINT_WIDTH_DOTS,
-    RASTER_PAYLOAD_BYTES,
-    PRINTABLE_WIDTH_BYTES,
-    TEXT_PRINT_HEIGHT_ROWS,
+    RASTER_ROW_BYTES,
 )
 
 
@@ -49,28 +48,37 @@ def build_end_frame(line_count: int) -> bytes:
     )
 
 
-START_FRAME = build_start_frame(PRINT_HEIGHT_ROWS)
-END_FRAME = build_end_frame(PRINT_HEIGHT_ROWS)
-
-
-def build_line_frame(line_number: int, payload: bytes) -> bytes:
-    """Build one 57-byte printer raster line."""
+def build_line_frame(
+    line_number: int,
+    row: bytes,
+    next_row: bytes = bytes(RASTER_ROW_BYTES),
+) -> bytes:
+    """Build one 57-byte line: a 48-byte row plus the start of the next row."""
     if not 0 <= line_number <= 0xFFFF:
         raise ValueError("Line number is outside the raster range")
-    if len(payload) != RASTER_PAYLOAD_BYTES:
-        raise ValueError("Line payload must contain 53 bytes")
-    return b"\x55" + line_number.to_bytes(2, "big") + payload + b"\x00"
-
-
-def clip_raster_row(payload: bytes) -> bytes:
-    """Keep a 53-byte protocol row while clearing dots beyond 384."""
-    if len(payload) != RASTER_PAYLOAD_BYTES:
-        raise ValueError("Line payload must contain 53 bytes")
-    clipped = bytearray(payload)
-    clipped[PRINTABLE_WIDTH_BYTES:] = b"\x00" * (
-        RASTER_PAYLOAD_BYTES - PRINTABLE_WIDTH_BYTES
+    if len(row) != RASTER_ROW_BYTES or len(next_row) != RASTER_ROW_BYTES:
+        raise ValueError("Raster rows must contain 48 bytes")
+    return (
+        b"\x55"
+        + line_number.to_bytes(2, "big")
+        + row
+        + next_row[:LINE_OVERLAP_BYTES]
     )
-    return bytes(clipped)
+
+
+def build_job(rows: list[bytes]) -> tuple[bytes, list[bytes], bytes]:
+    """Build the start frame, line frames, and end frame for a raster."""
+    max_row_dots = max(
+        (int.from_bytes(row, "big").bit_count() for row in rows),
+        default=0,
+    )
+    start = build_start_frame(len(rows), min(max_row_dots, 0xFF))
+    following = rows[1:] + [bytes(RASTER_ROW_BYTES)]
+    lines = [
+        build_line_frame(index, row, next_row)
+        for index, (row, next_row) in enumerate(zip(rows, following))
+    ]
+    return start, lines, build_end_frame(len(rows))
 
 
 def extract_capture_job(
@@ -271,21 +279,14 @@ GLYPHS: dict[str, tuple[int, int, int, int, int]] = {
 }
 
 
-def build_text_rows(
-    text: str,
-    height: int = TEXT_PRINT_HEIGHT_ROWS,
-    scale: int = 2,
-) -> list[bytes]:
-    """Render uppercase ASCII text into a 384-dot MSB-first raster."""
-    if not 0 < height <= 0xFFFF:
-        raise ValueError("Text raster height must be between 1 and 65535")
-    if scale not in (1, 2, 3):
-        raise ValueError("Text scale must be 1, 2, or 3")
-
-    rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(height)]
+def build_text_rows(text: str) -> list[bytes]:
+    """Render uppercase ASCII text into a raster sized to fit the text."""
+    # A row prints two dots tall, so the horizontal scale is doubled.
+    scale_x, scale_y, margin = 4, 2, 16
     lines: list[str] = []
     current = ""
-    char_width = scale * 5 + scale
+    char_width = scale_x * 6
+    line_height = scale_y * 8
 
     def push_current() -> None:
         nonlocal current
@@ -307,28 +308,23 @@ def build_text_rows(
 
     if not lines:
         lines = [""]
-    line_height = scale * 7 + scale
-    max_lines = max(1, height // line_height)
-    lines = lines[:max_lines]
 
-    total_height = len(lines) * line_height - scale
-    base_y = (height - total_height) // 2
+    height = 2 * margin + len(lines) * line_height - scale_y
+    rows = [bytearray(RASTER_ROW_BYTES) for _ in range(height)]
 
     for line_index, line in enumerate(lines):
-        line_width = len(line) * char_width - scale
+        line_width = len(line) * char_width - scale_x
         x = (PRINT_WIDTH_DOTS - line_width) // 2
-        y_base = base_y + line_index * line_height
+        y_base = margin + line_index * line_height
         for char in line:
             glyph = GLYPHS.get(char, GLYPHS["?"])
             for gy in range(7):
                 for gx in range(5):
                     if glyph[gx] & (1 << gy):
-                        for dy in range(scale):
-                            dot_y = y_base + gy * scale + dy
-                            if not 0 <= dot_y < height:
-                                continue
-                            for dx in range(scale):
-                                dot_x = x + gx * scale + dx
+                        for dy in range(scale_y):
+                            dot_y = y_base + gy * scale_y + dy
+                            for dx in range(scale_x):
+                                dot_x = x + gx * scale_x + dx
                                 if 0 <= dot_x < PRINT_WIDTH_DOTS:
                                     rows[dot_y][dot_x // 8] |= 1 << (7 - dot_x % 8)
             x += char_width
@@ -338,11 +334,11 @@ def build_text_rows(
 
 def build_layout_test_rows() -> list[bytes]:
     """Build a recognizable 384x140 raster layout test page."""
-    rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
-    blank = b"\x00" * RASTER_PAYLOAD_BYTES
+    rows = [bytearray(RASTER_ROW_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
+    blank = b"\x00" * RASTER_ROW_BYTES
 
     def set_solid(row_index: int) -> None:
-        rows[row_index] = bytearray(b"\xff" * RASTER_PAYLOAD_BYTES)
+        rows[row_index] = bytearray(b"\xff" * RASTER_ROW_BYTES)
 
     set_solid(0)
     set_solid(PRINT_HEIGHT_ROWS - 1)
@@ -377,7 +373,7 @@ def build_layout_test_rows() -> list[bytes]:
 
 def build_diagnostic_rows() -> list[bytes]:
     """Build an edge-marked raster page for isolating print-artifact locations."""
-    rows = [bytearray(RASTER_PAYLOAD_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
+    rows = [bytearray(RASTER_ROW_BYTES) for _ in range(PRINT_HEIGHT_ROWS)]
 
     def set_dot(row_index: int, dot_index: int) -> None:
         if 0 <= row_index < PRINT_HEIGHT_ROWS and 0 <= dot_index < PRINT_WIDTH_DOTS:
@@ -411,5 +407,5 @@ def build_diagnostic_rows() -> list[bytes]:
 
 def build_blank_rows() -> list[bytes]:
     """Build a 384x140 raster containing no printed dots."""
-    blank = b"\x00" * RASTER_PAYLOAD_BYTES
+    blank = b"\x00" * RASTER_ROW_BYTES
     return [blank] * PRINT_HEIGHT_ROWS

@@ -65,42 +65,33 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertEqual(len(end), 12)
 
     def test_dynamic_line_number_is_supported(self) -> None:
-        frame = protocol.build_line_frame(291, b"\x00" * 53)
+        frame = protocol.build_line_frame(291, b"\x00" * 48)
         self.assertEqual(len(frame), 57)
         self.assertEqual(int.from_bytes(frame[1:3], "big"), 291)
 
-    def test_trailing_40_dots_are_clipped_from_payload(self) -> None:
-        payload = b"\xff" * 53
-        clipped = protocol.clip_raster_row(payload)
-        self.assertEqual(len(clipped), 53)
-        self.assertEqual(clipped[:48], b"\xff" * 48)
-        self.assertEqual(clipped[48:], b"\x00" * 5)
+    def test_line_frames_carry_start_of_next_row(self) -> None:
+        start, lines, _end = protocol.build_job([b"\x01" * 48, b"\x03" * 48])
+        self.assertEqual(start[6], 96)
+        self.assertEqual(lines[0][3:], b"\x01" * 48 + b"\x03" * 6)
+        self.assertEqual(lines[1][3:], b"\x03" * 48 + b"\x00" * 6)
 
-    def test_text_raster_uses_292_rows_and_visible_glyphs(self) -> None:
-        rows = protocol.build_text_rows("HELLO")
-        self.assertEqual(len(rows), 292)
-        set_bits = sum(
-            byte.bit_count()
-            for row in rows
-            for byte in row
-        )
-        self.assertGreater(set_bits, 200)
-        self.assertTrue(any(rows[index] != b"\x00" * 53 for index in range(130, 155)))
+    def test_rebuilt_job_matches_app_capture_when_present(self) -> None:
+        capture = REPOSITORY_ROOT / "captures" / "btsnoop_hci.log"
+        if not capture.is_file():
+            self.skipTest("The local multi-job BTSnoop capture is not present")
 
-    def test_text_frames_match_captured_292_row_format(self) -> None:
-        const = sys.modules["custom_components.thermo_printer_ble.const"]
-        self.assertEqual(
-            const.TEXT_PRINT_START_FRAME.hex(),
-            "5a04012400006d0000000000",
-        )
-        self.assertEqual(
-            const.TEXT_PRINT_END_FRAME.hex(),
-            "5a0401240100000000000000",
-        )
-        self.assertEqual(
-            tuple(frame.hex() for frame in const.TEXT_PRINT_DENSITY_FRAMES),
-            ("5a0c05", "5a0c06", "5a0c06"),
-        )
+        extracted = protocol.extract_capture_job(capture, 1)
+        start, packets, end = extracted[3], extracted[4], extracted[5]
+        rows = [packet[3:51] for packet in packets]
+        self.assertEqual(protocol.build_job(rows), (start, packets, end))
+
+    def test_text_raster_is_sized_to_its_content(self) -> None:
+        one_line = protocol.build_text_rows("HELLO")
+        two_lines = protocol.build_text_rows("HELLO\nWORLD")
+        self.assertEqual(len(one_line), 46)
+        self.assertEqual(len(two_lines), 62)
+        self.assertTrue(all(len(row) == 48 for row in two_lines))
+        self.assertTrue(any(any(row) for row in one_line))
 
     def test_bundled_capture_replays_140_rows(self) -> None:
         capture = (

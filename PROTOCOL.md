@@ -268,12 +268,13 @@ Properties:
 - Prefix: `5A04`
 - Mode byte: `00`
 - Bytes `008C` encode the 140-row raster height.
+- Byte 6 (`FF` here) is the largest number of black dots in any row, capped at 255. It matched
+  three of four captured jobs exactly (`FF`, `6D`, `A0`); the fourth sent `8E` for a maximum of
+  `83`, so the exact rule is inferred.
 - Wait for raster stream delivery after the start frame.
 
-The implementation now builds the row count into the start and end frames instead of assuming
-140 rows for every print. For example, captured 292/184/212-row jobs use counts `0124`, `00B8`,
-and `00D4` respectively. Exact captured start/end frames are preferred for replay so any
-capture-specific fields remain unchanged.
+The implementation builds the row count into the start and end frames. Captured 292/184/212-row
+jobs use counts `0124`, `00B8`, and `00D4`. Replay sends the captured frames unchanged.
 
 The printer has also echoed start/end frames through FFE2:
 
@@ -283,41 +284,25 @@ The printer has also echoed start/end frames through FFE2:
 
 Do not treat every FFE2 `5A04` frame as completion. Completion uses `5A06`.
 
-### Text-print raster
+## Density commands
 
-The local 292-row "Enter Text" capture establishes a separate text-print frame format:
-
-```text
-Start: 5A04012400006D0000000000
-End:   5A0401240100000000000000
-```
-
-Before START, the captured host writes the density sequence:
-
-```text
-5A0C05
-5A0C06
-5A0C06
-```
-
-The Home Assistant text button uses this 292-row format and renders 2x-scaled MSB-first 5x7
-ASCII glyphs. It keeps this sequence separate from 140-row synthetic/test replay pages. The
-density values are retained from capture evidence; their human-readable settings remain
-unresolved.
+The capture contains `5A0C05`, `5A0C06`, `5A0C06` and later `5A0C03`, `5A0C02`, `5A0C01`,
+sent about 0.2 s apart and several seconds before START. This looks like a density slider being
+moved in the app, not part of a print job. The `5A02` status byte at offset 7 changed from `06`
+to `01` after the second group, so the setting appears to persist on the printer. Text printing
+does not send these commands.
 
 ## Raster line frame
 
 A raster line is exactly 57 bytes:
 
 ```text
-55 | 2-byte line number | 53-byte payload | 00
+55 | 2-byte line number | 48-byte row | first 6 bytes of the next row
 ```
 
-Example format:
-
-```text
-550000<53 payload bytes>00
-```
+There is no terminator or checksum byte. The last row is followed by six `00` bytes. In the
+capture, the 6-byte overlap matches the next row in every frame of the 292-row and 184-row jobs,
+and in most frames of the other two.
 
 The line-number field is 2 bytes, most significant byte first:
 
@@ -327,34 +312,21 @@ line 20:  0014
 line 139: 008B
 ```
 
-Implementation helper:
-
-```python
-frame = (
-    b"\x55"
-    + line_number.to_bytes(2, "big")
-    + payload
-    + b"\x00"
-)
-```
-
 Requirements:
 
 ```text
 line number: 0 through (raster height - 1)
-payload: exactly 53 bytes
+row: exactly 48 bytes (384 dots)
 total line frame: exactly 57 bytes
 lines: exactly the start-frame raster height
 ```
-
-The integration sends no more and no less than one payload per raster line.
 
 ## Raster semantics
 
 The synthetic tests established:
 
-- A 53-byte protocol payload carries a 384-dot printable raster in the first 48 bytes.
-  The last five bytes represent 40 dots beyond the measured printable width and are cleared.
+- A row is 48 bytes, or 384 dots.
+- A row prints about two dots tall, based on printed proportions.
 - Byte `0xFF` is a printed/solid region.
 - Byte `0x00` is blank.
 - Payload bytes are interpreted left-to-right.
@@ -372,16 +344,16 @@ payload[byte_index] |= 1 << bit_index
 
 This convention is encoded by `build_text_rows()` and synthetic raster helpers.
 
-These observations resolve basic polarity and orientation. They do not prove every captured
-payload is reconstructed correctly. Lower-page residual noise and visual distortion remain
-unresolved.
-
 ## Line timing
 
 The integration supports two timing modes:
 
-1. Synthetic/text jobs: 50 ms between lines.
+1. Synthetic/text jobs: one line every 10 ms. The app averaged 11-14 ms per line, in bursts.
 2. Captured replay: extracted capture intervals.
+
+Synthetic jobs previously used 50 ms and printed heavy noise, even for blank pages whose frames
+were byte-identical to the app's blank rows. Slow delivery is the suspected cause; this is a
+hypothesis until confirmed on paper.
 
 The captured BTSnoop parser:
 
@@ -537,12 +509,12 @@ For future debugging:
 
 ## Text rendering
 
-Text is rendered in 384 dots by 292 rows with uppercase 2×-scaled 5×7 glyphs.
+Text is rendered in 384 dots with uppercase 5×7 glyphs, scaled 4× horizontally and 2× vertically.
 
 Behavior:
 
-- Maximum 9 lines are retained.
-- Lines wrap at 384 dots.
+- The raster height follows the number of lines, with a 16-row margin above and below.
+- Lines wrap after 16 characters.
 - Unsupported characters become `?`.
 - Lowercase ASCII is converted to uppercase.
 - Non-ASCII characters are replaced by `?`.
@@ -705,7 +677,7 @@ The next useful improvements are:
 7. Add a minimal one-line replay action.
 8. Compare Android, Windows, Raspberry Pi, and ESP32 transport behavior.
 9. Confirm whether the 384-dot printable width is the same for every printer firmware variant.
-10. Determine whether the 53-byte raster payload represents one or two physical lines.
+10. Confirm the inferred meaning of start-frame byte 6.
 
 ## Non-goals
 
