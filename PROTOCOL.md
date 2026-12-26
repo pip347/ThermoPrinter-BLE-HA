@@ -682,8 +682,8 @@ notification have been captured and reproduced.
 The integration therefore provides two opt-in availability controls:
 
 - **Auto-connect** retries BLE connection after setup or unexpected disconnect.
-- **Keep printer awake** writes one zero-payload 100-byte line frame every four
-  minutes while the GATT session is connected.
+- **Keep printer awake** writes one zero-payload 100-byte line frame immediately
+  after connection and every minute thereafter while the GATT session is connected.
 
 The keepalive frame is `55 0000` followed by 96 zero bytes and `00`. It is not a
 complete print job and sends no START or END frame. It is an experimental BLE

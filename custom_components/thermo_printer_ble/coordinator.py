@@ -70,6 +70,7 @@ class ThermoPrinterRuntime:
         self._lock = asyncio.Lock()
         self._auto_connect_task: asyncio.Task[None] | None = None
         self._keepalive_task: asyncio.Task[None] | None = None
+        self._keepalive_event = asyncio.Event()
         self._auto_reconnect_suppressed = False
         self._notification_text = ""
         self._notification_event = asyncio.Event()
@@ -169,9 +170,7 @@ class ThermoPrinterRuntime:
         """Periodically write an opt-in zero-payload line frame."""
         try:
             while self._keepalive:
-                await asyncio.sleep(self._keepalive_interval)
-                if not self._keepalive:
-                    break
+                self._keepalive_event.clear()
                 try:
                     await self.async_send_keepalive()
                 except asyncio.CancelledError:
@@ -181,6 +180,13 @@ class ThermoPrinterRuntime:
                         "Thermo Printer keepalive failed",
                         exc_info=True,
                     )
+                try:
+                    await asyncio.wait_for(
+                        self._keepalive_event.wait(),
+                        timeout=self._keepalive_interval,
+                    )
+                except TimeoutError:
+                    pass
         finally:
             if self._keepalive_task is asyncio.current_task():
                 self._keepalive_task = None
@@ -191,7 +197,13 @@ class ThermoPrinterRuntime:
             return
 
         async with self._lock:
-            client = await self._ensure_connection()
+            if (
+                not self.connected
+                or self._client is None
+                or not self._client.is_connected
+            ):
+                return
+            client = self._client
             if not self._notify_started:
                 await client.start_notify(
                     CHAR_NOTIFY_UUID,
@@ -279,6 +291,8 @@ class ThermoPrinterRuntime:
         self._client = client
         self.connected = True
         self._auto_reconnect_suppressed = False
+        if self._keepalive:
+            self._keepalive_event.set()
         self._publish_status("CONNECTED")
         return client
 

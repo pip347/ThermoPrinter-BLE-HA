@@ -77,7 +77,7 @@ The integration provides two persistent switches:
 
 - **Auto-connect**: after Home Assistant starts or the printer disconnects, retry
   connection automatically until the printer is reachable.
-- **Keep printer awake**: every four minutes, attempt to keep the BLE GATT session
+- **Keep printer awake**: immediately after connection and every minute thereafter, attempt to keep the BLE GATT session
   active with one zero-payload 100-byte line frame.
 
 Both switch states are stored in the config entry and survive Home Assistant

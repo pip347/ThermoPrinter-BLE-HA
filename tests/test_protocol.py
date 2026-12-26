@@ -385,6 +385,7 @@ class CoordinatorKeepaliveTests(unittest.TestCase):
         )
         printer = FakePrinter()
         runtime._client = printer
+        runtime.connected = True
 
         asyncio.run(runtime.async_send_keepalive())
 
@@ -409,6 +410,42 @@ class CoordinatorKeepaliveTests(unittest.TestCase):
         )
         asyncio.run(runtime.async_send_keepalive())
         self.assertIsNone(runtime._client)
+
+    def test_keepalive_does_not_reconnect_when_disconnected(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        class FakePrinter:
+            is_connected = False
+
+            def __init__(self) -> None:
+                self.writes = []
+
+            async def write_gatt_char(
+                self,
+                _uuid,
+                data: bytes,
+                response: bool,
+            ) -> None:
+                self.writes.append((data, response))
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+            keepalive=True,
+        )
+        printer = FakePrinter()
+        runtime._client = printer
+        runtime.connected = False
+
+        asyncio.run(runtime.async_send_keepalive())
+
+        self.assertEqual(printer.writes, [])
 
 
 class CoordinatorAutoConnectTests(unittest.TestCase):
