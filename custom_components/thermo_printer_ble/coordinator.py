@@ -21,18 +21,17 @@ from .const import (
     CHAR_NOTIFY_UUID,
     CHAR_WRITE_UUID,
     DENSITY_TEST_FRAME,
-    PRINT_HEIGHT_ROWS,
 )
 from .protocol import (
-    END_FRAME,
     HANDSHAKE_A_FRAME,
     HANDSHAKE_B_FRAME,
     INIT_FRAME,
-    START_FRAME,
     build_line_frame,
     build_layout_test_rows,
     build_diagnostic_rows,
     build_blank_rows,
+    build_end_frame,
+    build_start_frame,
     build_text_rows,
     extract_capture_job,
 )
@@ -61,6 +60,16 @@ class ThermoPrinterRuntime:
         self._notification_event = asyncio.Event()
         self._notify_started = False
         self._status_listeners: list[Callable[[str], None]] = []
+        self._text_to_print = ""
+
+    @property
+    def text_to_print(self) -> str:
+        """Text currently selected for printing."""
+        return self._text_to_print
+
+    async def async_set_text_to_print(self, text: str) -> None:
+        """Store text selected by the Home Assistant text entity."""
+        self._text_to_print = text
 
     def add_status_listener(self, listener: Callable[[str], None]) -> Callable[[], None]:
         """Subscribe to status changes."""
@@ -171,14 +180,28 @@ class ThermoPrinterRuntime:
         rows: list[bytes],
         line_delays: list[float] | None = None,
         density_frame: bytes | None = None,
+        start_frame: bytes | None = None,
+        end_frame: bytes | None = None,
     ) -> None:
-        """Run the established print handshake and send 140 raster rows."""
-        if len(rows) != PRINT_HEIGHT_ROWS:
-            raise ValueError("A print job must contain 140 raster rows")
+        """Run the established print handshake and send a raster job."""
+        if not 0 < len(rows) <= 0xFFFF:
+            raise ValueError("A print job must contain 1 to 65535 raster rows")
         if any(len(row) != 53 for row in rows):
             raise ValueError("Each raster row must contain 53 bytes")
         if density_frame is not None and density_frame != DENSITY_TEST_FRAME:
             raise ValueError("Unsupported density test frame")
+        if start_frame is None:
+            start_frame = build_start_frame(len(rows))
+        if end_frame is None:
+            end_frame = build_end_frame(len(rows))
+        if len(start_frame) != 12 or not start_frame.startswith(b"\x5A\x04"):
+            raise ValueError("Invalid printer start frame")
+        if len(end_frame) != 12 or not end_frame.startswith(b"\x5A\x04"):
+            raise ValueError("Invalid printer end frame")
+        if int.from_bytes(start_frame[2:4], "big") != len(rows):
+            raise ValueError("Start-frame raster height does not match the raster")
+        if int.from_bytes(end_frame[2:4], "big") != len(rows):
+            raise ValueError("End-frame raster height does not match the raster")
 
         async with self._lock:
             client = await self._ensure_connection()
@@ -231,7 +254,7 @@ class ThermoPrinterRuntime:
 
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
-                    START_FRAME,
+                    start_frame,
                     response=False,
                 )
 
@@ -255,7 +278,7 @@ class ThermoPrinterRuntime:
                 completion_received = await self._wait_for_notification("5A06", 30.0)
                 await client.write_gatt_char(
                     CHAR_WRITE_UUID,
-                    END_FRAME,
+                    end_frame,
                     response=False,
                 )
                 await asyncio.sleep(0.5)
@@ -275,6 +298,10 @@ class ThermoPrinterRuntime:
     async def async_print_text(self, text: str) -> None:
         """Render text and print it."""
         await self.async_print_rows(build_text_rows(text))
+
+    async def async_print_stored_text(self) -> None:
+        """Render and print the text currently set in Home Assistant."""
+        await self.async_print_text(self._text_to_print)
 
     async def async_print_test_page(self) -> None:
         """Print a synthetic 424x140 layout test page."""
@@ -307,10 +334,15 @@ class ThermoPrinterRuntime:
             _init,
             _handshake_a,
             _handshake_b,
-            _start,
+            start,
             line_packets,
-            _end,
+            end,
             line_delays,
         ) = extract_capture_job(capture_path)
         rows = [packet[3:56] for packet in line_packets]
-        await self.async_print_rows(rows, line_delays=line_delays)
+        await self.async_print_rows(
+            rows,
+            line_delays=line_delays,
+            start_frame=start,
+            end_frame=end,
+        )

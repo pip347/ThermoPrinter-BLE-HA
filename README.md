@@ -6,6 +6,8 @@ A Home Assistant custom integration for direct Bluetooth communication with a Th
 
 - Bluetooth discovery and manual setup
 - Thermo Printer status sensor
+- Text-to-print text entity
+- Print text button
 - Print test-page button
 - Print diagnostic-page button
 - Print blank-page button
@@ -20,6 +22,9 @@ A Home Assistant custom integration for direct Bluetooth communication with a Th
 - `thermo_printer_ble.replay_capture`
 - 424-dot by 140-row raster support
 - Home Assistant native actions
+
+Enter text in the **Text to print** entity, then press **Print text**. The text entity restores
+its previously entered value across integration reloads.
 
 ## Installation
 

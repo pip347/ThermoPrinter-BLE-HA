@@ -5,3 +5,4 @@ __pycache__/
 .mcp.json
 secrets.yaml
 ThermoPrinter-BLE-HA.code-workspace
+captures/

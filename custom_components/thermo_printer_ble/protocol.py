@@ -15,20 +15,55 @@ from .const import (
 INIT_FRAME = bytes.fromhex("5A0100000000000000000000")
 HANDSHAKE_A_FRAME = bytes.fromhex("5A0AFCE4AB390E50BD8E0308")
 HANDSHAKE_B_FRAME = bytes.fromhex("5A0B78DC8B7737EF1D9CDD96")
-START_FRAME = bytes.fromhex("5A04008C0000FF0000000000")
-END_FRAME = bytes.fromhex("5A04008C0100000000000000")
+
+
+def build_start_frame(
+    line_count: int,
+    marker: int = 0xFF,
+) -> bytes:
+    """Build a 12-byte printer start frame for an exact raster height."""
+    if not 0 < line_count <= 0xFFFF:
+        raise ValueError("Line count must be between 1 and 65535")
+    if not 0 <= marker <= 0xFF:
+        raise ValueError("Start marker must be a byte")
+    return (
+        b"\x5A\x04"
+        + line_count.to_bytes(2, "big")
+        + b"\x00\x00"
+        + bytes([marker])
+        + b"\x00" * 5
+    )
+
+
+def build_end_frame(line_count: int) -> bytes:
+    """Build a 12-byte printer end frame for an exact raster height."""
+    if not 0 < line_count <= 0xFFFF:
+        raise ValueError("Line count must be between 1 and 65535")
+    return (
+        b"\x5A\x04"
+        + line_count.to_bytes(2, "big")
+        + b"\x01\x00"
+        + b"\x00" * 6
+    )
+
+
+START_FRAME = build_start_frame(PRINT_HEIGHT_ROWS)
+END_FRAME = build_end_frame(PRINT_HEIGHT_ROWS)
 
 
 def build_line_frame(line_number: int, payload: bytes) -> bytes:
     """Build one 57-byte printer raster line."""
-    if not 0 <= line_number < PRINT_HEIGHT_ROWS:
-        raise ValueError("Line number is outside the test print range")
+    if not 0 <= line_number <= 0xFFFF:
+        raise ValueError("Line number is outside the raster range")
     if len(payload) != RASTER_PAYLOAD_BYTES:
         raise ValueError("Line payload must contain 53 bytes")
     return b"\x55" + line_number.to_bytes(2, "big") + payload + b"\x00"
 
 
-def extract_capture_job(path: Path) -> tuple[
+def extract_capture_job(
+    path: Path,
+    job_index: int = 0,
+) -> tuple[
     bytes,
     bytes,
     bytes,
@@ -37,7 +72,10 @@ def extract_capture_job(path: Path) -> tuple[
     bytes,
     list[float],
 ]:
-    """Extract init, handshake, raster, end, and timing frames from BTSnoop."""
+    """Extract one init, handshake, raster, end, and timing job from BTSnoop."""
+    if job_index < 0:
+        raise ValueError("Capture job index cannot be negative")
+
     with path.open("rb") as capture_file:
         data = capture_file.read()
 
@@ -45,7 +83,7 @@ def extract_capture_job(path: Path) -> tuple[
         raise ValueError("Not a BTSnoop HCI capture")
 
     host_writes: list[bytes] = []
-    host_line_events: list[tuple[int, bytes]] = []
+    host_events: list[tuple[int, bytes]] = []
     offset = 16
     while offset + 24 <= len(data):
         included_length = struct.unpack(">I", data[offset + 4 : offset + 8])[0]
@@ -71,68 +109,93 @@ def extract_capture_job(path: Path) -> tuple[
         if handle == 0x0009 and not (flags & 1):
             value = att[3:]
             host_writes.append(value)
-            if len(value) == 57 and value.startswith(b"\x55"):
-                host_line_events.append((timestamp_us, value))
+            host_events.append((timestamp_us, value))
 
+    start_indices = [
+        index
+        for index, value in enumerate(host_writes)
+        if value.startswith(b"\x5A\x04")
+        and len(value) == 12
+        and value[4:6] == b"\x00\x00"
+    ]
+    jobs: list[tuple[int, int]] = []
+    for start_index in start_indices:
+        end_index = next(
+            (
+                index
+                for index in range(start_index + 1, len(host_writes))
+                if host_writes[index].startswith(b"\x5A\x04")
+                and len(host_writes[index]) == 12
+                and host_writes[index][4:6] == b"\x01\x00"
+            ),
+            None,
+        )
+        if end_index is not None:
+            jobs.append((start_index, end_index))
+
+    if not jobs:
+        raise ValueError("Captured 5A04 start/end packets were not found")
+    if job_index >= len(jobs):
+        raise ValueError(
+            f"Capture job index {job_index} is outside the "
+            f"{len(jobs)} captured jobs"
+        )
+
+    start_index, end_index = jobs[job_index]
     init_index = next(
         (
             index
-            for index, value in enumerate(host_writes)
-            if value.startswith(b"\x5A\x01")
+            for index in range(start_index - 1, -1, -1)
+            if host_writes[index].startswith(b"\x5A\x01")
         ),
         None,
     )
     if init_index is None:
         raise ValueError("Captured init command was not found")
 
-    host_writes = host_writes[init_index:]
-    init = host_writes[0]
     handshake_0a = next(
-        (value for value in host_writes if value.startswith(b"\x5A\x0A")),
+        (
+            host_writes[index]
+            for index in range(start_index - 1, init_index, -1)
+            if host_writes[index].startswith(b"\x5A\x0A")
+        ),
         None,
     )
     handshake_0b = next(
-        (value for value in host_writes if value.startswith(b"\x5A\x0B")),
-        None,
-    )
-    start = next(
         (
-            value
-            for value in host_writes
-            if value.startswith(b"\x5A\x04")
-            and len(value) == 12
-            and value[4:6] == b"\x00\x00"
+            host_writes[index]
+            for index in range(start_index - 1, init_index, -1)
+            if host_writes[index].startswith(b"\x5A\x0B")
         ),
         None,
     )
-    end = next(
-        (
-            value
-            for value in host_writes
-            if value.startswith(b"\x5A\x04")
-            and len(value) == 12
-            and value[4:6] == b"\x01\x00"
-        ),
-        None,
-    )
+    init = host_writes[init_index]
+    start = host_writes[start_index]
+    end = host_writes[end_index]
+
+    job_events = host_events[start_index + 1 : end_index]
     line_packets = [
         value
-        for value in host_writes
+        for _timestamp, value in job_events
         if len(value) == 57 and value.startswith(b"\x55")
     ]
-    line_times = [timestamp_us for timestamp_us, _ in host_line_events]
+    line_times = [
+        timestamp
+        for timestamp, value in job_events
+        if len(value) == 57 and value.startswith(b"\x55")
+    ]
+
     line_delays = [0.0]
     for previous, current in zip(line_times, line_times[1:]):
         line_delays.append((current - previous) / 1_000_000)
 
     if handshake_0a is None or handshake_0b is None:
         raise ValueError("Captured 0x5A0A/0x5A0B handshake was not found")
-    if start is None or end is None:
-        raise ValueError("Captured 5A04 start/end packets were not found")
-    if len(line_packets) != PRINT_HEIGHT_ROWS:
+    captured_line_count = int.from_bytes(start[2:4], "big")
+    if len(line_packets) != captured_line_count:
         raise ValueError(
             f"Captured {len(line_packets)} line packets; "
-            f"expected {PRINT_HEIGHT_ROWS}"
+            f"expected {captured_line_count}"
         )
     if len(line_delays) != len(line_packets):
         raise ValueError("Captured line timing count does not match line packets")

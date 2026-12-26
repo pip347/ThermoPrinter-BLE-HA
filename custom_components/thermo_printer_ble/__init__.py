@@ -13,7 +13,7 @@ from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-PLATFORMS = (Platform.SENSOR, Platform.BUTTON)
+PLATFORMS = (Platform.SENSOR, Platform.BUTTON, Platform.TEXT)
 
 
 ThermoPrinterConfigEntry = ConfigEntry[ThermoPrinterRuntime]

@@ -256,7 +256,7 @@ microseconds. Compare measured intervals with the captured 42.225-second value.
 
 ## Start frame
 
-Exact start frame:
+Exact 140-row start frame:
 
 ```text
 5A04008C0000FF0000000000
@@ -267,8 +267,13 @@ Properties:
 - Length: 12 bytes
 - Prefix: `5A04`
 - Mode byte: `00`
-- Value `008C` is line/print count context.
+- Bytes `008C` encode the 140-row raster height.
 - Wait for raster stream delivery after the start frame.
+
+The implementation now builds the row count into the start and end frames instead of assuming
+140 rows for every print. For example, captured 292/184/212-row jobs use counts `0124`, `00B8`,
+and `00D4` respectively. Exact captured start/end frames are preferred for replay so any
+capture-specific fields remain unchanged.
 
 The printer has also echoed start/end frames through FFE2:
 
@@ -314,10 +319,10 @@ frame = (
 Requirements:
 
 ```text
-line number: 0 through 139
+line number: 0 through (raster height - 1)
 payload: exactly 53 bytes
 total line frame: exactly 57 bytes
-lines: exactly 140 for a full print
+lines: exactly the start-frame raster height
 ```
 
 The integration sends no more and no less than one payload per raster line.
@@ -468,6 +473,36 @@ The integration exposes the test only through the Print blank density-test butto
 `thermo_printer_ble.print_blank_density_test` action. It sends `5A0C07` after the 0x5A0B
 handshake and before START, using an all-zero 424×140 raster. It does not add the density frame
 to baseline print, text, test-page, diagnostic, blank-page, or capture-replay sequences.
+
+Blank density-test physical result: the all-zero raster still printed dense speckling across
+the central paper area. The tested `5A0C07` frame did not remove or obviously reduce the noise.
+It remains excluded from normal print sequences and is retained only as a controlled test action.
+
+### New multi-job Android capture
+
+A local capture is stored at `captures/btsnoop_hci.log` and is excluded from source by
+`.gitignore`. It is not the bundled replay capture in
+`custom_components/thermo_printer_ble/captures/btsnoop_hci.log`.
+
+Evidence for the new capture:
+
+- File size: 265590 bytes.
+- SHA-256: `ab17030eb69b2b7ee9af3a951f31be3e6a6a3fda550645edb090472f90715ec8`.
+- It contains four complete 5A04 start/raster/5A06/5A04 end sessions.
+- Raster heights and start frames:
+  - 140 rows: `5A04008C0000FF0000000000`
+  - 292 rows: `5A04012400006D0000000000`
+  - 184 rows: `5A0400B800008E0000000000`
+  - 212 rows: `5A0400D40000A0000000000`
+- The 292-row job was preceded by host writes `5A0C05`, `5A0C06`, and `5A0C06`.
+- The 184-row job was preceded by host writes `5A0C03`, `5A0C02`, and `5A0C01`.
+- The 212-row job was sent without a new 5A0C command after the preceding setting sequence.
+- Every complete start/raster/end session received a matching 5A06 completion notification.
+
+Reconstructed payloads confirm that the capture includes the existing 140-row "To Do List"
+page and three later app print jobs: "Enter Text", a heart-with-"test" design, and a heart
+speech-bubble design. The capture does not establish a direct mapping from 5A0C values to
+human labels such as light, medium, or dark; those values remain unresolved protocol fields.
 
 For future debugging:
 

@@ -23,6 +23,7 @@ async def async_setup_entry(
         [
             ThermoPrinterConnectButton(entry, runtime),
             ThermoPrinterDisconnectButton(entry, runtime),
+            ThermoPrinterPrintTextButton(entry, runtime),
             ThermoPrinterTestPageButton(entry, runtime),
             ThermoPrinterDiagnosticButton(entry, runtime),
             ThermoPrinterBlankButton(entry, runtime),
@@ -49,6 +50,26 @@ class ThermoPrinterBaseButton(ButtonEntity):
             name=runtime.name,
             manufacturer="Thermo Printer",
         )
+
+
+class ThermoPrinterPrintTextButton(ThermoPrinterBaseButton):
+    """Print the text currently entered in Home Assistant."""
+
+    _attr_name = "Print text"
+    _attr_icon = "mdi:printer-pos"
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: ThermoPrinterRuntime,
+    ) -> None:
+        """Initialize the print-text button."""
+        super().__init__(entry, runtime)
+        self._attr_unique_id = f"{entry.entry_id}_print_text"
+
+    async def async_press(self) -> None:
+        """Render and print the text entity value."""
+        await self._runtime.async_print_stored_text()
 
 
 class ThermoPrinterTestPageButton(ThermoPrinterBaseButton):
