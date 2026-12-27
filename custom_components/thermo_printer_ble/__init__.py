@@ -9,10 +9,8 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import (
     CONF_AUTOCONNECT,
-    CONF_KEEPALIVE,
     CONF_NAME,
     DEFAULT_AUTOCONNECT,
-    DEFAULT_KEEPALIVE,
     DEFAULT_NAME,
     DOMAIN,
 )
@@ -50,7 +48,6 @@ async def async_setup_entry(
         address,
         name,
         autoconnect=entry.options.get(CONF_AUTOCONNECT, DEFAULT_AUTOCONNECT),
-        keepalive=entry.options.get(CONF_KEEPALIVE, DEFAULT_KEEPALIVE),
     )
     entry.runtime_data = runtime
 

@@ -127,13 +127,6 @@ class ProtocolFrameTests(unittest.TestCase):
             lines[1], b"\x55\x00\x01" + b"\x01" * 48 + b"\x00" * 49
         )
 
-    def test_keepalive_frame_is_one_zero_payload_line(self) -> None:
-        frame = protocol.build_keepalive_frame()
-        self.assertEqual(len(frame), 100)
-        self.assertEqual(frame[:3], b"\x55\x00\x00")
-        self.assertEqual(frame[3:99], bytes(96))
-        self.assertEqual(frame[-1:], b"\x00")
-
     def test_rebuilt_job_matches_app_capture(self) -> None:
         captures = [(COMPONENT_ROOT / "captures" / "btsnoop_hci.log", 0)]
         local = REPOSITORY_ROOT / "captures" / "btsnoop_hci.log"
@@ -349,105 +342,6 @@ class CoordinatorBackpressureTests(unittest.TestCase):
         self.assertFalse(runtime._take_pause_request())
 
 
-class CoordinatorKeepaliveTests(unittest.TestCase):
-    """Verify opt-in keepalive writes use the zero-payload frame."""
-
-    def test_keepalive_writes_one_line_frame_when_enabled(self) -> None:
-        class FakeLoop:
-            def call_soon_threadsafe(self, callback, *args) -> None:
-                callback(*args)
-
-        class FakeHass:
-            loop = FakeLoop()
-
-        class FakePrinter:
-            is_connected = True
-
-            def __init__(self) -> None:
-                self.writes = []
-
-            async def start_notify(self, *_args) -> None:
-                pass
-
-            async def write_gatt_char(
-                self,
-                _uuid,
-                data: bytes,
-                response: bool,
-            ) -> None:
-                self.writes.append((data, response))
-
-        runtime = coordinator.ThermoPrinterRuntime(
-            FakeHass(),
-            "AA:BB:CC:DD:EE:FF",
-            "Thermo Printer",
-            keepalive=True,
-        )
-        printer = FakePrinter()
-        runtime._client = printer
-        runtime.connected = True
-
-        asyncio.run(runtime.async_send_keepalive())
-
-        self.assertEqual(len(printer.writes), 1)
-        frame, response = printer.writes[0]
-        self.assertFalse(response)
-        self.assertEqual(frame, protocol.build_keepalive_frame())
-
-    def test_keepalive_does_nothing_when_disabled(self) -> None:
-        class FakeLoop:
-            def call_soon_threadsafe(self, callback, *args) -> None:
-                callback(*args)
-
-        class FakeHass:
-            loop = FakeLoop()
-
-        runtime = coordinator.ThermoPrinterRuntime(
-            FakeHass(),
-            "AA:BB:CC:DD:EE:FF",
-            "Thermo Printer",
-            keepalive=False,
-        )
-        asyncio.run(runtime.async_send_keepalive())
-        self.assertIsNone(runtime._client)
-
-    def test_keepalive_does_not_reconnect_when_disconnected(self) -> None:
-        class FakeLoop:
-            def call_soon_threadsafe(self, callback, *args) -> None:
-                callback(*args)
-
-        class FakeHass:
-            loop = FakeLoop()
-
-        class FakePrinter:
-            is_connected = False
-
-            def __init__(self) -> None:
-                self.writes = []
-
-            async def write_gatt_char(
-                self,
-                _uuid,
-                data: bytes,
-                response: bool,
-            ) -> None:
-                self.writes.append((data, response))
-
-        runtime = coordinator.ThermoPrinterRuntime(
-            FakeHass(),
-            "AA:BB:CC:DD:EE:FF",
-            "Thermo Printer",
-            keepalive=True,
-        )
-        printer = FakePrinter()
-        runtime._client = printer
-        runtime.connected = False
-
-        asyncio.run(runtime.async_send_keepalive())
-
-        self.assertEqual(printer.writes, [])
-
-
 class CoordinatorAutoConnectTests(unittest.TestCase):
     """Verify persisted auto-connect mode is started and suppressed safely."""
 
@@ -499,6 +393,57 @@ class CoordinatorAutoConnectTests(unittest.TestCase):
             runtime._disconnected_callback(mock.Mock())
 
         start.assert_not_called()
+
+    def test_disconnected_callback_clears_matching_stale_client(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+        )
+        client = mock.Mock()
+        runtime._client = client
+        runtime.connected = True
+        runtime._notify_started = True
+
+        runtime._disconnected_callback(client)
+
+        self.assertIsNone(runtime._client)
+        self.assertFalse(runtime.connected)
+        self.assertFalse(runtime._notify_started)
+
+    def test_stale_disconnected_client_is_cleared_before_rescan(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        class DisconnectedClient:
+            is_connected = False
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+        )
+        runtime._client = DisconnectedClient()
+        runtime.connected = True
+        runtime._notify_started = True
+
+        with self.assertRaises(ConnectionError):
+            asyncio.run(runtime._ensure_connection())
+
+        self.assertIsNone(runtime._client)
+        self.assertFalse(runtime.connected)
+        self.assertFalse(runtime._notify_started)
 
 
 class FakePrinter:
@@ -584,6 +529,68 @@ class CoordinatorResendTests(unittest.TestCase):
     def test_full_printer_stops_stream_until_resend_request(self) -> None:
         printer = self._print_with(reports_full=True)
         self.assertEqual(printer.written, [*range(4), *range(3, 10)])
+
+
+class CoordinatorBufferFullTimeoutTests(unittest.TestCase):
+    """Verify 5A08 without a resend cannot leave the stream hanging."""
+
+    def test_buffer_full_without_resend_times_out(self) -> None:
+        class StuckPrinter:
+            is_connected = True
+
+            def __init__(self, runtime) -> None:
+                self.runtime = runtime
+                self.written = []
+
+            async def start_notify(self, *_args) -> None:
+                pass
+
+            async def stop_notify(self, *_args) -> None:
+                pass
+
+            async def write_gatt_char(
+                self,
+                _uuid,
+                data: bytes,
+                response: bool,
+            ) -> None:
+                if data[0] == 0x55:
+                    number = int.from_bytes(data[1:3], "big")
+                    self.written.append(number)
+                    self.runtime._notification_handler(
+                        None,
+                        bytearray.fromhex("5A08"),
+                    )
+                elif data[:2] in (b"\x5a\x01", b"\x5a\x0a", b"\x5a\x0b"):
+                    self.runtime._notification_handler(
+                        None,
+                        bytearray.fromhex(data[:2].hex()),
+                    )
+
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+        )
+        printer = StuckPrinter(runtime)
+        runtime._client = printer
+
+        with (
+            mock.patch.object(coordinator, "LINE_INTERVAL_SECONDS", 0),
+            mock.patch.object(coordinator, "PRINT_IDLE_TIMEOUT_SECONDS", 1),
+            mock.patch.object(coordinator, "PRINTER_FULL_TIMEOUT_SECONDS", 0.01),
+        ):
+            asyncio.run(runtime.async_print_rows([bytes(48)] * 20))
+
+        self.assertEqual(runtime.status, "PRINT_TIMEOUT")
+        self.assertEqual(printer.written, [0])
 
 
 if __name__ == "__main__":

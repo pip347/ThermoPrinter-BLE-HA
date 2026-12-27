@@ -27,9 +27,6 @@
     "switch": {
       "autoconnect": {
         "name": "Auto-connect"
-      },
-      "keepalive": {
-        "name": "Keep printer awake"
       }
     }
   }

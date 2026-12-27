@@ -26,7 +26,6 @@ from .const import (
     MAX_STALLED_RESENDS,
     PRINT_IDLE_TIMEOUT_SECONDS,
     PRINTER_FULL_TIMEOUT_SECONDS,
-    KEEPALIVE_INTERVAL_SECONDS,
 )
 from .protocol import (
     HANDSHAKE_A_FRAME,
@@ -39,7 +38,6 @@ from .protocol import (
     build_layout_rows,
     build_text_rows,
     extract_capture_job,
-    build_keepalive_frame,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,23 +52,17 @@ class ThermoPrinterRuntime:
         address: str,
         name: str,
         autoconnect: bool = False,
-        keepalive: bool = False,
-        keepalive_interval: float = KEEPALIVE_INTERVAL_SECONDS,
     ) -> None:
         """Initialize runtime state."""
         self.hass = hass
         self.address = address
         self.name = name
         self._autoconnect = autoconnect
-        self._keepalive = keepalive
-        self._keepalive_interval = keepalive_interval
         self.status = "UNKNOWN"
         self.connected = False
         self._client: BleakClient | None = None
         self._lock = asyncio.Lock()
         self._auto_connect_task: asyncio.Task[None] | None = None
-        self._keepalive_task: asyncio.Task[None] | None = None
-        self._keepalive_event = asyncio.Event()
         self._auto_reconnect_suppressed = False
         self._notification_text = ""
         self._notification_event = asyncio.Event()
@@ -101,6 +93,12 @@ class ThermoPrinterRuntime:
 
         return remove_listener
 
+    def _clear_connection_state(self) -> None:
+        """Forget a stale BLE client and notification subscription state."""
+        self._client = None
+        self.connected = False
+        self._notify_started = False
+
     def _create_task(
         self,
         coroutine: Coroutine[object, object, None],
@@ -121,27 +119,14 @@ class ThermoPrinterRuntime:
             return
         self._auto_connect_task = self._create_task(self._auto_connect_loop())
 
-    def _start_keepalive_loop(self) -> None:
-        """Start one keepalive loop if it is not already running."""
-        if (
-            not self._keepalive
-            or (
-                self._keepalive_task is not None
-                and not self._keepalive_task.done()
-            )
-        ):
-            return
-        self._keepalive_task = self._create_task(self._keepalive_loop())
-
     def async_start_background_tasks(self) -> None:
-        """Start persisted connection and keepalive behavior after setup."""
+        """Start persisted connection behavior after setup."""
         self._auto_reconnect_suppressed = False
         self._start_auto_connect_loop()
-        self._start_keepalive_loop()
 
     async def _auto_connect_loop(self) -> None:
         """Retry connection until it succeeds or auto-connect is suppressed."""
-        retry_delay = 5.0
+        retry_delay = 2.0
         try:
             while self._autoconnect and not self._auto_reconnect_suppressed:
                 if self.connected:
@@ -150,10 +135,11 @@ class ThermoPrinterRuntime:
 
                 try:
                     await self.async_connect()
-                    retry_delay = 5.0
+                    retry_delay = 2.0
                 except asyncio.CancelledError:
                     raise
                 except Exception:
+                    self._clear_connection_state()
                     _LOGGER.warning(
                         "Unable to auto-connect to Thermo Printer %s",
                         self.address,
@@ -161,66 +147,16 @@ class ThermoPrinterRuntime:
                     )
                     self._publish_status("DISCONNECTED")
                     await asyncio.sleep(retry_delay)
-                    retry_delay = min(retry_delay * 2, 60.0)
+                    retry_delay = min(retry_delay * 2, 30.0)
         finally:
             if self._auto_connect_task is asyncio.current_task():
                 self._auto_connect_task = None
 
-    async def _keepalive_loop(self) -> None:
-        """Periodically write an opt-in zero-payload line frame."""
-        try:
-            while self._keepalive:
-                self._keepalive_event.clear()
-                try:
-                    await self.async_send_keepalive()
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    _LOGGER.warning(
-                        "Thermo Printer keepalive failed",
-                        exc_info=True,
-                    )
-                try:
-                    await asyncio.wait_for(
-                        self._keepalive_event.wait(),
-                        timeout=self._keepalive_interval,
-                    )
-                except TimeoutError:
-                    pass
-        finally:
-            if self._keepalive_task is asyncio.current_task():
-                self._keepalive_task = None
-
-    async def async_send_keepalive(self) -> None:
-        """Send one zero-payload line frame while keeping the GATT session."""
-        if not self._keepalive:
-            return
-
-        async with self._lock:
-            if (
-                not self.connected
-                or self._client is None
-                or not self._client.is_connected
-            ):
-                return
-            client = self._client
-            if not self._notify_started:
-                await client.start_notify(
-                    CHAR_NOTIFY_UUID,
-                    self._notification_handler,
-                )
-                self._notify_started = True
-            await client.write_gatt_char(
-                CHAR_WRITE_UUID,
-                build_keepalive_frame(),
-                response=False,
-            )
-
     async def async_stop_background_tasks(self) -> None:
-        """Cancel connection retry and keepalive tasks."""
+        """Cancel connection retry tasks."""
         tasks = [
             task
-            for task in (self._auto_connect_task, self._keepalive_task)
+            for task in (self._auto_connect_task,)
             if task is not None and not task.done()
         ]
         for task in tasks:
@@ -228,7 +164,6 @@ class ThermoPrinterRuntime:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._auto_connect_task = None
-        self._keepalive_task = None
 
     def _publish_status(self, status: str) -> None:
         """Publish status to sensors and loggers."""
@@ -245,6 +180,8 @@ class ThermoPrinterRuntime:
             self._printer_full = False
         elif status.startswith("5A06"):
             self._print_completed = True
+            self._resend_from = None
+            self._printer_full = False
         elif status.startswith("5A07"):
             self._pause_requested = True
         elif status.startswith("5A08"):
@@ -265,8 +202,12 @@ class ThermoPrinterRuntime:
 
     async def _ensure_connection(self) -> BleakClient:
         """Get or establish a robust BLE connection."""
-        if self._client is not None and self._client.is_connected:
-            return self._client
+        if self._client is not None:
+            if self._client.is_connected:
+                return self._client
+            self._client = None
+            self.connected = False
+            self._notify_started = False
 
         ble_device: BLEDevice | None = bluetooth.async_ble_device_from_address(
             self.hass,
@@ -291,14 +232,15 @@ class ThermoPrinterRuntime:
         self._client = client
         self.connected = True
         self._auto_reconnect_suppressed = False
-        if self._keepalive:
-            self._keepalive_event.set()
         self._publish_status("CONNECTED")
         return client
 
     def _disconnected_callback(self, _client: BleakClient) -> None:
         """Handle unexpected BLE disconnection."""
-        self.connected = False
+        if self._client is _client:
+            self._clear_connection_state()
+        else:
+            self.connected = False
         self.hass.loop.call_soon_threadsafe(self._publish_status, "DISCONNECTED")
         if self._autoconnect and not self._auto_reconnect_suppressed:
             self.hass.loop.call_soon_threadsafe(self._start_auto_connect_loop)
@@ -306,16 +248,19 @@ class ThermoPrinterRuntime:
     async def async_connect(self) -> None:
         """Connect and subscribe to printer notifications."""
         async with self._lock:
-            client = await self._ensure_connection()
-            if not self._notify_started:
-                await client.start_notify(
-                    CHAR_NOTIFY_UUID,
-                    self._notification_handler,
-                )
-                self._notify_started = True
-            self._publish_status("CONNECTED")
-            self._start_auto_connect_loop()
-            self._start_keepalive_loop()
+            try:
+                client = await self._ensure_connection()
+                if not self._notify_started:
+                    await client.start_notify(
+                        CHAR_NOTIFY_UUID,
+                        self._notification_handler,
+                    )
+                    self._notify_started = True
+                self._publish_status("CONNECTED")
+                self._start_auto_connect_loop()
+            except Exception:
+                self._clear_connection_state()
+                raise
 
     async def async_disconnect(self) -> None:
         """Disconnect from the printer."""
@@ -369,7 +314,18 @@ class ThermoPrinterRuntime:
 
         while not self._print_completed:
             if self._resend_from is not None:
-                index, self._resend_from = self._resend_from, None
+                resend_index, self._resend_from = self._resend_from, None
+                if resend_index >= len(line_frames):
+                    _LOGGER.warning(
+                        "Printer requested a resend line %d outside 0-%d; "
+                        "waiting for completion",
+                        resend_index,
+                        len(line_frames) - 1,
+                    )
+                    index = len(line_frames)
+                    idle_deadline = loop.time() + PRINT_IDLE_TIMEOUT_SECONDS
+                    continue
+                index = resend_index
                 stalled_resends = stalled_resends + 1 if index <= last_resend else 0
                 if stalled_resends >= MAX_STALLED_RESENDS:
                     break
@@ -403,8 +359,12 @@ class ThermoPrinterRuntime:
                 except TimeoutError:
                     if full_deadline is None:
                         break
-                    # Resume; the printer asks again for anything it drops.
-                    self._printer_full = False
+                    _LOGGER.warning(
+                        "Printer remained buffer-full for %s seconds; "
+                        "stopping line stream",
+                        PRINTER_FULL_TIMEOUT_SECONDS,
+                    )
+                    break
                 next_write = loop.time()
                 continue
 
@@ -464,7 +424,11 @@ class ThermoPrinterRuntime:
                 )
                 self._notify_started = True
             self._notification_text = ""
+            self._notification_event.clear()
             self._pause_requested = False
+            self._printer_full = False
+            self._resend_from = None
+            self._print_completed = False
             self._publish_status("BUSY")
 
             try:
