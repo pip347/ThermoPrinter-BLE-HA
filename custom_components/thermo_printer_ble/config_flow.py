@@ -9,9 +9,17 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 
-from .const import CONF_NAME, DEFAULT_ADDRESS, DEFAULT_NAME, DOMAIN
+from .const import (
+    CONF_NAME,
+    CONF_RECONNECT_INTERVAL,
+    DEFAULT_ADDRESS,
+    DEFAULT_NAME,
+    DEFAULT_RECONNECT_INTERVAL,
+    DOMAIN,
+)
 
 
 class ThermoPrinterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -22,6 +30,14 @@ class ThermoPrinterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialize the flow."""
         self._discovery_info: BluetoothServiceInfoBleak | None = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> ThermoPrinterOptionsFlow:
+        """Return the options flow."""
+        return ThermoPrinterOptionsFlow(config_entry)
 
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
@@ -75,6 +91,38 @@ class ThermoPrinterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_ADDRESS): str,
                     vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
+                }
+            ),
+        )
+
+
+class ThermoPrinterOptionsFlow(config_entries.OptionsFlow):
+    """Handle Thermo Printer options."""
+
+    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
+        """Initialize options flow."""
+        self._config_entry = config_entry
+
+    async def async_step_init(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> FlowResult:
+        """Manage Thermo Printer options."""
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        reconnect_interval = self._config_entry.options.get(
+            CONF_RECONNECT_INTERVAL,
+            DEFAULT_RECONNECT_INTERVAL,
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_RECONNECT_INTERVAL,
+                        default=reconnect_interval,
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1, max=3600))
                 }
             ),
         )

@@ -22,5 +22,15 @@
     "entry_not_found": {
       "message": "The Thermo Printer config entry does not exist."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Thermo Printer options",
+        "data": {
+          "reconnect_interval": "Auto-connect retry interval (seconds)"
+        }
+      }
+    }
   }
 }

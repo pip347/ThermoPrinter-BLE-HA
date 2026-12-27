@@ -7,13 +7,24 @@ from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_NAME, DEFAULT_NAME, DOMAIN
+from .const import (
+    CONF_NAME,
+    CONF_RECONNECT_INTERVAL,
+    DEFAULT_NAME,
+    DEFAULT_RECONNECT_INTERVAL,
+    DOMAIN,
+)
 from .coordinator import ThermoPrinterRuntime
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-PLATFORMS = (Platform.SENSOR, Platform.BUTTON, Platform.TEXT)
+PLATFORMS = (
+    Platform.SENSOR,
+    Platform.BUTTON,
+    Platform.TEXT,
+    Platform.SWITCH,
+)
 
 
 ThermoPrinterConfigEntry = ConfigEntry[ThermoPrinterRuntime]
@@ -32,7 +43,16 @@ async def async_setup_entry(
     """Set up Thermo Printer from a config entry."""
     address = entry.data[CONF_ADDRESS]
     name = entry.data.get(CONF_NAME, DEFAULT_NAME)
-    runtime = ThermoPrinterRuntime(hass, address, name)
+    reconnect_interval = entry.options.get(
+        CONF_RECONNECT_INTERVAL,
+        DEFAULT_RECONNECT_INTERVAL,
+    )
+    runtime = ThermoPrinterRuntime(
+        hass,
+        address,
+        name,
+        reconnect_interval=reconnect_interval,
+    )
     entry.runtime_data = runtime
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -55,5 +75,5 @@ async def async_unload_entry(
     """Unload a Thermo Printer config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        await entry.runtime_data.async_disconnect()
+        await entry.runtime_data.async_shutdown()
     return unloaded

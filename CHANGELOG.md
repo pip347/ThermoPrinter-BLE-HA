@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a persistent Auto-connect switch and a configurable retry interval, defaulting to
+  5 seconds.
 - Fixed long prints stopping partway (around text line 14): the integration now resends
   line frames when the printer asks with `5A05`, and stops sending while it reports `5A08`.
 - Latched printer `5A07` backpressure notifications so later status updates cannot lose

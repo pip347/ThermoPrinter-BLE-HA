@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CHAR_NOTIFY_UUID,
     CHAR_WRITE_UUID,
+    DEFAULT_RECONNECT_INTERVAL,
     DENSITY_TEST_FRAME,
     LINE_INTERVAL_SECONDS,
     LINE_PAUSE_SECONDS,
@@ -51,6 +52,7 @@ class ThermoPrinterRuntime:
         hass: HomeAssistant,
         address: str,
         name: str,
+        reconnect_interval: float = DEFAULT_RECONNECT_INTERVAL,
     ) -> None:
         """Initialize runtime state."""
         self.hass = hass
@@ -58,7 +60,10 @@ class ThermoPrinterRuntime:
         self.name = name
         self.status = "UNKNOWN"
         self.connected = False
+        self.reconnect_interval = reconnect_interval
+        self.auto_connect_enabled = False
         self._client: BleakClient | None = None
+        self._auto_connect_task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
         self._notification_text = ""
         self._notification_event = asyncio.Event()
@@ -152,9 +157,12 @@ class ThermoPrinterRuntime:
         self._publish_status("CONNECTED")
         return client
 
-    def _disconnected_callback(self, _client: BleakClient) -> None:
+    def _disconnected_callback(self, client: BleakClient) -> None:
         """Handle unexpected BLE disconnection."""
+        if self._client is not client:
+            return
         self.connected = False
+        self._notify_started = False
         self.hass.loop.call_soon_threadsafe(self._publish_status, "DISCONNECTED")
 
     async def async_connect(self) -> None:
@@ -181,6 +189,47 @@ class ThermoPrinterRuntime:
             self._client = None
             self.connected = False
             self._publish_status("DISCONNECTED")
+
+    async def async_set_auto_connect(self, enabled: bool) -> None:
+        """Enable or disable periodic connection attempts."""
+        self.auto_connect_enabled = enabled
+        if enabled:
+            if self._auto_connect_task is None or self._auto_connect_task.done():
+                self._auto_connect_task = asyncio.create_task(
+                    self._async_auto_connect_loop()
+                )
+            return
+
+        task = self._auto_connect_task
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            self._auto_connect_task = None
+
+    async def _async_auto_connect_loop(self) -> None:
+        """Connect whenever the printer is disconnected."""
+        while self.auto_connect_enabled:
+            if not self.connected or not self._notify_started:
+                try:
+                    await self.async_connect()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:
+                    self._publish_status("DISCONNECTED")
+                    _LOGGER.warning(
+                        "Auto-connect to Thermo Printer %s failed: %s",
+                        self.address,
+                        err,
+                    )
+            await asyncio.sleep(self.reconnect_interval)
+
+    async def async_shutdown(self) -> None:
+        """Stop connection attempts and disconnect before unloading."""
+        await self.async_set_auto_connect(False)
+        await self.async_disconnect()
 
     async def _wait_for_notification(
         self,

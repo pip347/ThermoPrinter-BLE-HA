@@ -341,6 +341,73 @@ class CoordinatorBackpressureTests(unittest.TestCase):
         self.assertTrue(runtime._take_pause_request())
         self.assertFalse(runtime._take_pause_request())
 
+    def test_auto_connect_retries_until_disabled(self) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        async def run_test() -> None:
+            runtime = coordinator.ThermoPrinterRuntime(
+                FakeHass(),
+                "AA:BB:CC:DD:EE:FF",
+                "Thermo Printer",
+                reconnect_interval=0.001,
+            )
+            attempts = 0
+            retried = asyncio.Event()
+
+            async def connect() -> None:
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise ConnectionError("printer asleep")
+                runtime.connected = True
+                runtime._notify_started = True
+                retried.set()
+
+            with mock.patch.object(runtime, "async_connect", side_effect=connect):
+                await runtime.async_set_auto_connect(True)
+                await asyncio.wait_for(retried.wait(), timeout=1)
+                await runtime.async_set_auto_connect(False)
+                attempt_count = attempts
+                await asyncio.sleep(0.01)
+
+            self.assertGreaterEqual(attempt_count, 2)
+            self.assertEqual(attempts, attempt_count)
+            self.assertFalse(runtime.auto_connect_enabled)
+
+        asyncio.run(run_test())
+
+    def test_stale_disconnect_callback_does_not_replace_current_client_state(
+        self,
+    ) -> None:
+        class FakeLoop:
+            def call_soon_threadsafe(self, callback, *args) -> None:
+                callback(*args)
+
+        class FakeHass:
+            loop = FakeLoop()
+
+        runtime = coordinator.ThermoPrinterRuntime(
+            FakeHass(),
+            "AA:BB:CC:DD:EE:FF",
+            "Thermo Printer",
+        )
+        stale_client = object()
+        current_client = object()
+        runtime._client = current_client
+        runtime.connected = True
+        runtime._notify_started = True
+
+        runtime._disconnected_callback(stale_client)
+
+        self.assertTrue(runtime.connected)
+        self.assertTrue(runtime._notify_started)
+        self.assertIs(runtime._client, current_client)
+
 
 class FakePrinter:
     """Drop one line frame once, then ask for it again with 5A05."""

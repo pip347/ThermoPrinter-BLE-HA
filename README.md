@@ -18,6 +18,7 @@ This protocol is reverse engineered and was tested specifically on the Tronic Mi
 - Print blank density-test button
 - Replay captured-job button
 - Connect and disconnect buttons
+- Persistent auto-connect switch with a configurable retry interval (5 seconds by default)
 - `thermo_printer_ble.print_text`
 - `thermo_printer_ble.print_test_page`
 - `thermo_printer_ble.print_diagnostic_page`
@@ -69,6 +70,10 @@ The integration uses:
 - Service: `0xFFE0`
 - Write characteristic: `0xFFE1`
 - Notify characteristic: `0xFFE2`
+
+Enable the **Auto-connect** switch to have Home Assistant retry connecting while the
+printer is unavailable. Its state is restored after Home Assistant restarts. Change the
+retry interval in the integration's options; the default is 5 seconds.
 
 ## Actions
 
