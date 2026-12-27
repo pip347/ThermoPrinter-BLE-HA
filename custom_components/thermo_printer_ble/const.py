@@ -4,11 +4,9 @@ DOMAIN = "thermo_printer_ble"
 
 CONF_ADDRESS = "address"
 CONF_NAME = "name"
-CONF_AUTOCONNECT = "autoconnect"
 
 DEFAULT_ADDRESS = ""
 DEFAULT_NAME = "Thermo Printer"
-DEFAULT_AUTOCONNECT = False
 
 SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb"
 CHAR_WRITE_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"

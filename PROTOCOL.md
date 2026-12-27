@@ -437,11 +437,6 @@ The paper stopped at dot row 344, which is line frame `0x00AC`.
 A `5A05` can arrive after the last line frame was sent, so the integration keeps serving
 resend requests until `5A06`.
 
-If `5A08` is not followed by `5A05` or completion before the buffer-full timeout,
-the integration stops the raster stream, sends END, and reports `PRINT_TIMEOUT`.
-It does not continue writing raster lines while the printer remains in the
-unresolved full state.
-
 Do not mark a print successful merely because every 100-byte line write was accepted. Physical
 paper movement or a matching `5A06` notification is stronger evidence.
 
@@ -683,13 +678,6 @@ No established protocol command is known to:
 
 Do not claim that a BLE frame can control charging or inactivity until the command and
 notification have been captured and reproduced.
-
-The integration provides an opt-in **Auto-connect** control that retries BLE
-connection after setup or unexpected disconnect. It does not claim to control
-printer power or charging.
-
-The Keep printer awake experiment was removed after live testing because it did
-not prevent disconnecting.
 
 ## Implementation cautions
 

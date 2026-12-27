@@ -18,7 +18,6 @@ This protocol is reverse engineered and was tested specifically on the Tronic Mi
 - Print blank density-test button
 - Replay captured-job button
 - Connect and disconnect buttons
-- Persistent Auto-connect switch
 - `thermo_printer_ble.print_text`
 - `thermo_printer_ble.print_test_page`
 - `thermo_printer_ble.print_diagnostic_page`
@@ -70,17 +69,6 @@ The integration uses:
 - Service: `0xFFE0`
 - Write characteristic: `0xFFE1`
 - Notify characteristic: `0xFFE2`
-
-## Connection option
-
-The **Auto-connect** switch retries BLE connection after Home Assistant starts or
-after an unexpected printer disconnect. Its state is stored in the config entry
-and survives Home Assistant restarts and config-entry reloads. It is disabled by
-default.
-
-The repository has no established protocol command that disables inactivity
-power-off or re-enables BLE while charging; connecting charging may still disconnect
-the printer immediately.
 
 ## Actions
 
